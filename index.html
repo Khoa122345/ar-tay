@@ -185,24 +185,24 @@ function showTV(){
     const fr = d.firstChild;
     fr.style.visibility = r ? 'visible' : 'hidden';
     fr.style.clipPath = clip;
-    if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k*300/480})`;
+    if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k})`;
   });
 }
 
 // Cửa sổ vẽ trên khung 300x180
 const inside = (px,py,x,y,bw) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+45;
-const tall = w => w.type === 'yt' ? 340 : w.type === 'menu' ? 56 : 180;
-const wide = w => w.type === 'menu' ? 460 : 300;
+const tall = w => w.type === 'yt' ? 380 : w.type === 'menu' ? 56 : 180;
+const wide = w => w.type === 'menu' ? 460 : w.type === 'yt' ? 480 : 300;
 const rect = w => {
   const p = toScreen(w.dir); if (!p) return null;
-  const k = Math.min(W,H)*(w.type==='yt' ? 1.3 : w.type==='menu' ? .6 : .75)/300/w.d;
+  const k = (w.type==='yt' ? Math.min(W*.96/480, H*.96/380) : Math.min(W,H)*(w.type==='menu' ? .6 : .75)/300)/w.d;
   return {k, x:p.x-wide(w)/2*k, y:p.y-tall(w)/2*k};
 };
 function buttons(w){
   if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], ['✕',404,7,48,()=>close(w)]];
-  const items = [['✕',250,8,42,()=>close(w)]];
-  if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',10+i*95,272,90,()=>playVideo(id),id]));
-  if (w.type === 'yt') items.push(['Phát',10,218,85,()=>command('playVideo')], ['Dừng',105,218,85,()=>command('pauseVideo')], ['Đổi link',200,218,90,setLink]);
+  const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
+  if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
+  if (w.type === 'yt') items.push(['Phát',8,322,60,()=>command('playVideo')], ['Dừng',72,322,60,()=>command('pauseVideo')], ['Link',136,322,60,setLink]);
 
   if (w.type === 'music') items.push([audio.paused?'Phát':'Dừng',20,120,125,toggle], ['Bài tiếp',155,120,125,next]);
   return items;
@@ -231,7 +231,7 @@ function drawWin(w){
   g.fillStyle = 'rgba(16,28,44,.85)'; g.beginPath(); g.roundRect(0,0,wide(w),tall(w),18); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
   g.font = '20px system-ui';
-  if (w.type !== 'menu') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], 150, 28);
+  if (w.type !== 'menu') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], wide(w)/2, 28);
   if (w.type === 'clock') {
     g.font = '52px system-ui'; g.fillText(new Date().toLocaleTimeString('vi-VN'), 150, 95);
     g.font = '18px system-ui'; g.fillText(new Date().toLocaleDateString('vi-VN'), 150, 145);
