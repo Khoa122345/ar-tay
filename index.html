@@ -31,6 +31,7 @@ input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7
   <label><input type="checkbox" id="vr"> Chia đôi màn hình (dùng kính VR Box)</label>
   <label><input type="checkbox" id="front"> Dùng camera trước (để thử)</label>
   <input id="link" type="url" placeholder="Dán link YouTube vào đây">
+  <label>Ảnh 360° của bạn (tỉ lệ 2:1): <input type="file" id="pic" accept="image/*"></label>
   <button id="go">Bắt đầu</button>
   <div id="msg"></div>
 </div>
@@ -45,7 +46,7 @@ const video = document.createElement('video');
 video.playsInline = true; video.muted = true;
 
 let cursor = null, lastDetect = 0, seen = 0, wait = 50, smooth = [], landmarker, hands = [], last = -1, raw = null;
-let R = [1,0,0, 0,1,0, 0,0,1], f = 500, W = 1, H = 1;
+let R = [1,0,0, 0,0,-1, 0,1,0], f = 500, W = 1, H = 1;
 const wins = [], grabs = [null,null], pinched = [false,false];
 const audio = new Audio(); let tracks = [], track = 0;
 
@@ -193,14 +194,14 @@ function showTV(){
 // Cửa sổ vẽ trên khung 300x180
 const inside = (px,py,x,y,bw) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+45;
 const tall = w => w.type === 'yt' ? 380 : w.type === 'menu' ? 56 : 180;
-const wide = w => w.type === 'menu' ? 460 : w.type === 'yt' ? 480 : 300;
+const wide = w => w.type === 'menu' ? 564 : w.type === 'yt' ? 480 : 300;
 const rect = w => {
   const p = toScreen(w.dir); if (!p) return null;
   const k = (w.type==='yt' ? Math.min(W*.96/480, H*.96/380) : Math.min(W,H)*(w.type==='menu' ? .6 : .75)/300)/w.d;
   return {k, x:p.x-wide(w)/2*k, y:p.y-tall(w)/2*k};
 };
 function buttons(w){
-  if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], ['✕',404,7,48,()=>close(w)]];
+  if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], [ENV[env],404,7,96,nextEnv], ['✕',508,7,48,()=>close(w)]];
   const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
   if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
   if (w.type === 'yt') items.push(['Phát',8,322,60,()=>command('playVideo')], ['Dừng',72,322,60,()=>command('pauseVideo')], ['Link',136,322,60,setLink]);
@@ -216,6 +217,69 @@ function close(w){ const i = wins.indexOf(w); if (i>=0) wins.splice(i,1); if (w.
 function toggle(){ if (!tracks.length) return; audio.paused ? audio.play().catch(()=>{}) : audio.pause(); }
 function next(){ if (!tracks.length) return; track = (track+1)%tracks.length; audio.src = URL.createObjectURL(tracks[track]); audio.play().catch(()=>{}); }
 audio.onended = next;
+
+// Không gian 360°: ảnh toàn cảnh 2:1, vẽ theo hướng nhìn bằng WebGL
+const ENV = ['Thực','Rừng','Lớp học','Vũ trụ','Ảnh riêng'];
+let env = 0, envYaw = 0, photo = null;
+const pano = document.createElement('canvas'); pano.width = 2048; pano.height = 1024;
+const glc = document.createElement('canvas'), gl = glc.getContext('webgl');
+const prog = gl.createProgram();
+for (const [type,src] of [[gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'],
+  [gl.FRAGMENT_SHADER,`precision highp float;uniform sampler2D t;uniform mat3 R;uniform vec2 size,rot;uniform float f,yaw;
+  void main(){vec2 q=(gl_FragCoord.xy-size/2.)/f;
+  vec3 d=normalize(R*vec3(q.x*rot.x+q.y*rot.y,-q.x*rot.y+q.y*rot.x,-1.));
+  gl_FragColor=texture2D(t,vec2(fract((atan(d.x,d.y)-yaw)/6.28318+.5),.5-asin(d.z)/3.14159));}`]]) {
+  const sh = gl.createShader(type); gl.shaderSource(sh,src); gl.compileShader(sh); gl.attachShader(prog,sh);
+}
+gl.linkProgram(prog); gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+const U = n => gl.getUniformLocation(prog,n);
+
+function paint(kind){
+  const p = pano.getContext('2d'), rnd = (a,b) => a+Math.random()*(b-a);
+  const box = (c,x,y,w,h) => { p.fillStyle=c; p.fillRect(x,y,w,h); };
+  const dot = (c,x,y,r) => { p.fillStyle=c; for (const o of [-2048,0,2048]) { p.beginPath(); p.arc(x+o,y,r,0,7); p.fill(); } };
+  if (kind === 1) {
+    box('#9fd4e8',0,0,2048,512); box('#2f4a1e',0,512,2048,512);
+    for (let i=0;i<500;i++) dot(`hsl(${rnd(80,140)},45%,${rnd(20,35)}%)`, rnd(0,2048), rnd(430,520), rnd(20,60));
+    for (let i=0;i<45;i++) { const x=rnd(20,2000), w=rnd(8,30); box('#4a321f',x,200,w,rnd(350,520));
+      for (let j=0;j<18;j++) dot(`hsl(${rnd(90,140)},55%,${rnd(18,40)}%)`, x+rnd(-90,90), rnd(100,330), rnd(25,60)); }
+    for (let i=0;i<900;i++) dot(`hsl(${rnd(70,130)},50%,${rnd(15,40)}%)`, rnd(0,2048), rnd(560,900), rnd(4,18));
+  } else if (kind === 2) {
+    box('#f4f1e8',0,0,2048,300); box('#e8d9b5',0,300,2048,340); box('#8a6a48',0,640,2048,384);
+    box('#6b4a2b',774,344,500,212); box('#1f5c45',784,354,480,192);
+    p.fillStyle='#fff'; p.font='40px system-ui'; p.textAlign='center'; p.fillText('Chào cả lớp!',1024,450);
+    for (const x of [80,330,1600,1850]) { box('#fff',x,370,150,180); box('#a9d8f5',x+8,378,134,164); box('#fff',x+72,378,6,164); }
+    for (const [y,s] of [[660,.7],[730,1],[840,1.5]]) for (let x=64;x<2048;x+=256) { box('#b98b58',x-55*s,y,110*s,22*s); box('#555',x-45*s,y+22*s,8*s,45*s); box('#555',x+37*s,y+22*s,8*s,45*s); }
+    for (let x=128;x<2048;x+=384) box('#fffbe0',x,120,160,30);
+  } else {
+    box('#05061a',0,0,2048,1024);
+    for (let i=0;i<2500;i++) dot('#fff', rnd(0,2048), rnd(0,1024), rnd(.5,2));
+    dot('#3b7bd6',1024,400,90); dot('#4caf6a',1000,385,35); dot('#e0a15a',300,300,40);
+  }
+}
+function upload(){ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pano); }
+function nextEnv(){
+  env = (env+1) % ENV.length;
+  if (env === 4 && !photo) env = 0;
+  if (!env) return;
+  if (env === 4) pano.getContext('2d').drawImage(photo,0,0,2048,1024); else paint(env);
+  upload();
+  const d = toWorld(W/2,H/2); envYaw = Math.atan2(d[0],d[1]); // mặt trước cảnh nằm ngay hướng đang nhìn
+}
+function drawEnv(){
+  if (glc.width !== W || glc.height !== H) { glc.width = W; glc.height = H; gl.viewport(0,0,W,H); }
+  gl.uniformMatrix3fv(U('R'), false, [R[0],R[3],R[6],R[1],R[4],R[7],R[2],R[5],R[8]]);
+  gl.uniform2f(U('size'),W,H); gl.uniform2f(U('rot'),...screenAxes());
+  gl.uniform1f(U('f'),f); gl.uniform1f(U('yaw'),envYaw);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  g.drawImage(glc,0,0);
+}
 
 // Độ cong: hai mép cao hơn phần giữa, tạo cảm giác màn hình ôm về phía mắt
 const CURVE = .16, buf = document.createElement('canvas');
@@ -292,6 +356,7 @@ function hand(i,h){
 $('go').onclick = async () => {
   const say = t => $('msg').textContent = t;
   $('go').disabled = true;
+  if ($('pic').files[0]) { const im = new Image(); im.onload = () => photo = im; im.src = URL.createObjectURL($('pic').files[0]); }
   useLink($('link').value);
   tracks = [...$('files').files];
   if (tracks.length) { audio.src = URL.createObjectURL(tracks[0]); audio.play().then(()=>audio.pause()).catch(()=>{}); }
@@ -355,6 +420,7 @@ function loop(){
   const h = pts[0];
   cursor = h ? {x:(h[4].x+h[8].x)/2, y:(h[4].y+h[8].y)/2} : null;
   f = Math.max(vw,vh)/2 / Math.tan(32*Math.PI/180); // camera góc ngang ~64°
+  if (env) drawEnv();
   [...wins].sort((a,b)=>b.d-a.d).forEach(drawWin);
   const shooting = playGame(pts[0]);
   if (shooting) { pinched[0] = false; grabs[0] = null; } else hand(0,pts[0]);
