@@ -132,17 +132,44 @@ function playGame(h){
 
 let videoId = 'M7lc1UVf-VE'; // video mẫu của YouTube
 if (!location.protocol.startsWith('http')) $('msg').textContent = 'Đang mở từ file nên YouTube sẽ báo lỗi 153. Hãy đưa trang lên link https.';
+let list = [videoId], page = 0, trail = [], lastSwipe = 0;
+try { const saved = JSON.parse(localStorage.getItem('videos')); if (saved?.length) { list = saved; videoId = list[0]; } } catch {}
+const thumbs = {};
+function thumb(id){
+  if (!thumbs[id]) { thumbs[id] = new Image(); thumbs[id].src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; }
+  return thumbs[id];
+}
+function playVideo(id){
+  videoId = id; page = Math.floor(list.indexOf(id)/3);
+  command('loadVideoById', [id]);
+}
 function useLink(text){
   const m = text.match(/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/);
-  if (m) { videoId = m[1]; $('tv').innerHTML = ''; }
-  return !!m;
+  if (!m) return false;
+  if (!list.includes(m[1])) list.unshift(m[1]);
+  try { localStorage.setItem('videos', JSON.stringify(list)); } catch {}
+  playVideo(m[1]);
+  return true;
+}
+// Chỉ duỗi ngón trỏ rồi quẹt ngang: chuyển video
+function swipe(h){
+  const d = n => Math.hypot(h[0].x-h[n].x, h[0].y-h[n].y);
+  if (!h || game || !wins.some(w => w.type==='yt') || !(d(8) > d(6)*1.15 && [12,16,20].every(n => d(n) < d(n-2)*1.15))) { trail = []; return; }
+  const t = performance.now();
+  trail = trail.filter(p => t-p.t < 450);
+  trail.push({t, x:h[8].x, y:h[8].y});
+  const dx = h[8].x-trail[0].x, dy = h[8].y-trail[0].y;
+  if (t-lastSwipe > 900 && Math.abs(dx) > W*.2 && Math.abs(dx) > Math.abs(dy)*1.5) {
+    lastSwipe = t; trail = [];
+    playVideo(list[(list.indexOf(videoId) + (dx<0 ? 1 : -1) + list.length) % list.length]);
+  }
 }
 const setLink = () => $('link2').focus();
 $('play').onclick = () => {
   if (useLink($('link2').value)) { $('link2').value = ''; $('link2').blur(); }
   else { $('link2').value = ''; $('link2').placeholder = 'Link chưa đúng, dán lại'; }
 };
-const command = func => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args:[]}), '*'));
+const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
 function showTV(){
   const box = $('tv'), w = wins.find(w => w.type === 'yt');
   $('bar').style.display = w ? 'flex' : 'none';
@@ -161,7 +188,7 @@ function showTV(){
 
 // Cửa sổ vẽ trên khung 300x180
 const inside = (px,py,x,y,bw) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+45;
-const tall = w => w.type === 'yt' ? 265 : 180;
+const tall = w => w.type === 'yt' ? 340 : 180;
 const rect = w => {
   const p = toScreen(w.dir); if (!p) return null;
   const k = Math.min(W,H)*(w.type==='yt' ? 1.3 : .75)/300/w.d;
@@ -169,10 +196,12 @@ const rect = w => {
 };
 function buttons(w){
   if (w.type === 'menu') return [['Đồng hồ',20,44,125,()=>open('clock',-60)], ['Nhạc',155,44,125,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',20,90,125,toggleGame], ['YouTube',155,90,125,()=>open('yt')], ['Đóng',90,136,120,()=>close(w)]];
-  const list = [['✕',250,8,42,()=>close(w)]];
-  if (w.type === 'yt') list.push(['Phát',10,218,85,()=>command('playVideo')], ['Dừng',105,218,85,()=>command('pauseVideo')], ['Đổi link',200,218,90,setLink]);
-  if (w.type === 'music') list.push([audio.paused?'Phát':'Dừng',20,120,125,toggle], ['Bài tiếp',155,120,125,next]);
-  return list;
+  const items = [['✕',250,8,42,()=>close(w)]];
+  if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',10+i*95,272,90,()=>playVideo(id),id]));
+  if (w.type === 'yt') items.push(['Phát',10,218,85,()=>command('playVideo')], ['Dừng',105,218,85,()=>command('pauseVideo')], ['Đổi link',200,218,90,setLink]);
+
+  if (w.type === 'music') items.push([audio.paused?'Phát':'Dừng',20,120,125,toggle], ['Bài tiếp',155,120,125,next]);
+  return items;
 }
 function open(type, offset=0){
   const old = wins.find(w => w.type === type); if (old) close(old);
@@ -196,10 +225,12 @@ function drawWin(w){
   }
   if (w.type === 'music') g.fillText((tracks[track]?.name || 'Chưa chọn bài').slice(0,28), 150, 80);
   g.font = '20px system-ui';
-  for (const [t,x,y,bw] of buttons(w)) {
+  for (const [t,x,y,bw,,id] of buttons(w)) {
     const over = cursor && inside((cursor.x-r.x)/r.k, (cursor.y-r.y)/r.k, x, y, bw);
     g.fillStyle = over ? '#fff' : '#7ee0d2'; g.beginPath(); g.roundRect(x,y,bw,42,10); g.fill();
     g.fillStyle = '#06231f'; g.fillText(t, x+bw/2, y+21);
+    if (id && thumb(id).naturalWidth) g.drawImage(thumb(id), x+2, y+2, bw-4, 50);
+    if (id && (over || id === videoId)) { g.strokeStyle = over ? '#fff' : '#ff3030'; g.lineWidth = 4; g.strokeRect(x, y, bw, 54); }
   }
   g.restore();
 }
@@ -302,6 +333,7 @@ function loop(){
   [...wins].sort((a,b)=>b.d-a.d).forEach(drawWin);
   const shooting = playGame(pts[0]);
   if (shooting) { pinched[0] = false; grabs[0] = null; } else hand(0,pts[0]);
+  swipe(pts[0]);
   if (cursor && !shooting) { g.fillStyle = pinched[0] ? '#ff3030' : '#fff'; g.beginPath(); g.arc(cursor.x, cursor.y, pinched[0]?6:11, 0, 7); g.fill(); }
 
   g.strokeStyle = '#7ee0d2'; g.lineWidth = 3;
