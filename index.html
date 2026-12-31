@@ -23,7 +23,7 @@ input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7
 <body>
 <canvas id="c"></canvas>
 <div id="tv"></div>
-<div id="bar"><input id="link2" type="url" placeholder="Dán link YouTube"><button id="play">Mở video</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
+<div id="bar"><input id="link2" type="url" placeholder="Dán link YouTube"><button id="play">Mở video</button><button id="sph">360°</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
 <div id="menu">
   <h1>Tay không AR</h1>
   <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ.</p>
@@ -172,13 +172,24 @@ $('play').onclick = () => {
 };
 const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+// YouTube 360°: phóng video kín màn hình và xoay góc nhìn theo điện thoại
+let tv360 = false, yaw0 = 0, lastLook = 0, hold = 0;
+const heading = () => { const d = toWorld(W/2,H/2); return [Math.atan2(d[0],d[1])*180/Math.PI, Math.asin(d[2])*180/Math.PI]; };
+function toggle360(){ tv360 = !tv360; hold = 0; if (tv360) yaw0 = heading()[0]; $('sph').textContent = tv360 ? 'Thoát 360°' : '360°'; }
+$('sph').onclick = toggle360;
+function look(){
+  if (performance.now()-lastLook < 80) return;
+  lastLook = performance.now();
+  const [a,p] = heading();
+  command('setSphericalProperties', [{yaw:((yaw0-a)%360+360)%360, pitch:p, roll:0, fov:100, enableOrientationSensor:false}]);
+}
 function showTV(){
   const box = $('tv'), w = wins.find(w => w.type === 'yt');
   $('bar').style.display = w ? 'flex' : 'none';
-  if (!w) { box.innerHTML = ''; return; }
+  if (!w) { box.innerHTML = ''; if (tv360) toggle360(); return; }
   const eyes = $('vr').checked ? 2 : 1;
   if (box.children.length !== eyes) box.innerHTML = Array.from({length:eyes}, (_,i) =>
-    `<div><iframe referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" src="https://www.youtube.com/embed/${videoId}?playsinline=1&enablejsapi=1&mute=${i}"></iframe></div>`).join('');
+    `<div><iframe referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; accelerometer; gyroscope" src="https://www.youtube.com/embed/${videoId}?playsinline=1&enablejsapi=1&mute=${i}"></iframe></div>`).join('');
   const r = rect(w);
   const edge = Array.from({length:21}, (_,i) => [i*24, 20*(1-((i-10)/10)**2)]);
   const clip = 'polygon(' + [...edge.map(([x,y]) => `${x}px ${y}px`), ...edge.reverse().map(([x,y]) => `${x}px ${270-y}px`)].join(',') + ')';
@@ -188,6 +199,11 @@ function showTV(){
     fr.style.visibility = r ? 'visible' : 'hidden';
     fr.style.clipPath = isIOS ? 'none' : clip;
     if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k})`;
+    if (tv360) {
+      const z = Math.max(W/480, H/270);
+      fr.style.visibility = 'visible'; fr.style.clipPath = 'none';
+      fr.style.transform = `translate(${(W-480*z)/2}px,${(H-270*z)/2}px) scale(${z})`;
+    }
   });
 }
 
@@ -203,6 +219,7 @@ const rect = w => {
 function buttons(w){
   if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], [ENV[env],404,7,96,nextEnv], ['✕',508,7,48,()=>close(w)]];
   const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
+  if (w.type === 'yt') items.push(['360°',8,4,70,toggle360]);
   if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
   if (w.type === 'yt') items.push(['Phát',8,322,60,()=>command('playVideo')], ['Dừng',72,322,60,()=>command('pauseVideo')], ['Link',136,322,60,setLink]);
 
@@ -423,7 +440,12 @@ function loop(){
   if (env) drawEnv();
   [...wins].sort((a,b)=>b.d-a.d).forEach(drawWin);
   const shooting = playGame(pts[0]);
-  if (shooting) { pinched[0] = false; grabs[0] = null; } else hand(0,pts[0]);
+  if (shooting) { pinched[0] = false; grabs[0] = null; } else if (tv360) {
+    look();
+    const p = pts[0], on = p && Math.hypot(p[4].x-p[8].x, p[4].y-p[8].y) < .38*Math.hypot(p[0].x-p[9].x, p[0].y-p[9].y);
+    pinched[0] = !!on; grabs[0] = null;
+    if (!on) hold = 0; else if (!hold) hold = performance.now(); else if (performance.now()-hold > 2000) toggle360();
+  } else hand(0,pts[0]);
   swipe(pts[0]);
   if (cursor && !shooting) { g.fillStyle = pinched[0] ? '#ff3030' : '#fff'; g.beginPath(); g.arc(cursor.x, cursor.y, pinched[0]?6:11, 0, 7); g.fill(); }
 
