@@ -185,7 +185,9 @@ function look(){
 }
 function showTV(){
   const box = $('tv'), w = wins.find(w => w.type === 'yt');
-  $('bar').style.display = w ? 'flex' : 'none';
+  $('bar').style.display = w && !$('vr').checked ? 'flex' : 'none';
+  $('link2').style.display = $('play').style.display = tv360 ? 'none' : '';
+  $('bar').style.justifyContent = 'flex-end';
   if (!w) { box.innerHTML = ''; if (tv360) toggle360(); return; }
   const eyes = $('vr').checked ? 2 : 1;
   if (box.children.length !== eyes) box.innerHTML = Array.from({length:eyes}, (_,i) =>
@@ -197,12 +199,13 @@ function showTV(){
     d.style.left = i*W+'px'; d.style.width = W+'px';
     const fr = d.firstChild;
     fr.style.visibility = r ? 'visible' : 'hidden';
-    fr.style.clipPath = isIOS ? 'none' : clip;
-    if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k})`;
+    fr.style.width = tv360 ? '1920px' : '960px'; fr.style.height = tv360 ? '1080px' : '540px';
+    fr.style.clipPath = isIOS ? 'none' : clip.replace(/[\d.]+(?=px)/g, n => n*2);
+    if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k/2})`;
     if (tv360) {
-      const z = Math.max(W/480, H/270);
+      const z = Math.max(W/1920, H/1080);
       fr.style.visibility = 'visible'; fr.style.clipPath = 'none';
-      fr.style.transform = `translate(${(W-480*z)/2}px,${(H-270*z)/2}px) scale(${z})`;
+      fr.style.transform = `translate(${(W-1920*z)/2}px,${(H-1080*z)/2}px) scale(${z})`;
     }
   });
 }
