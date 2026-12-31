@@ -178,10 +178,13 @@ function showTV(){
   if (box.children.length !== eyes) box.innerHTML = Array.from({length:eyes}, (_,i) =>
     `<div><iframe referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" src="https://www.youtube.com/embed/${videoId}?playsinline=1&enablejsapi=1&mute=${i}"></iframe></div>`).join('');
   const r = rect(w);
+  const edge = Array.from({length:21}, (_,i) => [i*24, 20*(1-((i-10)/10)**2)]);
+  const clip = 'polygon(' + [...edge.map(([x,y]) => `${x}px ${y}px`), ...edge.reverse().map(([x,y]) => `${x}px ${270-y}px`)].join(',') + ')';
   [...box.children].forEach((d,i) => {
     d.style.left = i*W+'px'; d.style.width = W+'px';
     const fr = d.firstChild;
     fr.style.visibility = r ? 'visible' : 'hidden';
+    fr.style.clipPath = clip;
     if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k*300/480})`;
   });
 }
@@ -213,9 +216,18 @@ function toggle(){ if (!tracks.length) return; audio.paused ? audio.play().catch
 function next(){ if (!tracks.length) return; track = (track+1)%tracks.length; audio.src = URL.createObjectURL(tracks[track]); audio.play().catch(()=>{}); }
 audio.onended = next;
 
+// Độ cong: hai mép cao hơn phần giữa, tạo cảm giác màn hình ôm về phía mắt
+const CURVE = .16, buf = document.createElement('canvas');
+function flat(w,r,px,py){ // điểm trên màn hình -> toạ độ trong cửa sổ phẳng
+  const x = (px-r.x)/r.k, u = x/wide(w)*2-1;
+  return [x, tall(w)/2 + ((py-r.y)/r.k - tall(w)/2)/(1+CURVE*u*u)];
+}
 function drawWin(w){
   const r = rect(w); if (!r) return;
-  g.save(); g.translate(r.x,r.y); g.scale(r.k,r.k);
+  const bw0 = Math.ceil(wide(w)*r.k), bh0 = Math.ceil(tall(w)*r.k);
+  if (bw0 < 2 || bh0 < 2) return;
+  buf.width = bw0; buf.height = bh0;
+  const g = buf.getContext('2d'); g.save(); g.scale(r.k,r.k);
   g.fillStyle = 'rgba(16,28,44,.85)'; g.beginPath(); g.roundRect(0,0,wide(w),tall(w),18); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
   g.font = '20px system-ui';
@@ -227,20 +239,25 @@ function drawWin(w){
   if (w.type === 'music') g.fillText((tracks[track]?.name || 'Chưa chọn bài').slice(0,28), 150, 80);
   g.font = '20px system-ui';
   for (const [t,x,y,bw,,id] of buttons(w)) {
-    const over = cursor && inside((cursor.x-r.x)/r.k, (cursor.y-r.y)/r.k, x, y, bw);
+    const over = cursor && inside(...flat(w,r,cursor.x,cursor.y), x, y, bw);
     g.fillStyle = over ? '#fff' : '#7ee0d2'; g.beginPath(); g.roundRect(x,y,bw,42,10); g.fill();
     g.fillStyle = '#06231f'; g.fillText(t, x+bw/2, y+21);
     if (id && thumb(id).naturalWidth) g.drawImage(thumb(id), x+2, y+2, bw-4, 50);
     if (id && (over || id === videoId)) { g.strokeStyle = over ? '#fff' : '#ff3030'; g.lineWidth = 4; g.strokeRect(x, y, bw, 54); }
   }
   g.restore();
+  const out2 = eye.getContext('2d'), n = 40, sw = bw0/n;
+  for (let i=0;i<n;i++){
+    const u = (i+.5)/n*2-1, h = bh0*(1+CURVE*u*u);
+    out2.drawImage(buf, i*sw, 0, sw, bh0, r.x+i*sw, r.y-(h-bh0)/2, sw+.6, h);
+  }
 }
 
 function release(i){
   const gr = grabs[i]; grabs[i] = null;
   if (!gr || !gr.w || gr.moved || performance.now()-gr.t > 900) return;
   const r = rect(gr.w); if (!r) return;
-  const x = (gr.x-r.x)/r.k, y = (gr.y-r.y)/r.k;
+  const [x,y] = flat(gr.w, r, gr.x, gr.y);
   buttons(gr.w).find(([,bx,by,bw]) => inside(x,y,bx,by,bw))?.[4]();
 }
 function hand(i,h){
