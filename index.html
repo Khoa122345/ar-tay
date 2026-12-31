@@ -26,7 +26,7 @@ input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7
 <div id="bar"><input id="link2" type="url" placeholder="Dán link YouTube"><button id="play">Mở video</button><button id="sph">360°</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
 <div id="menu">
   <h1>Tay không AR</h1>
-  <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ.</p>
+  <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ. Trên bàn phím tìm kiếm: chụm giữ 1 giây trên phím để chọn.</p>
   <label>Chọn nhạc: <input type="file" id="files" accept="audio/*" multiple></label>
   <label><input type="checkbox" id="vr"> Chia đôi màn hình (dùng kính VR Box)</label>
   <label><input type="checkbox" id="front"> Dùng camera trước (để thử)</label>
@@ -337,6 +337,26 @@ function keys(w){
   return out;
 }
 
+// Phím dưới ngón tay. Đang giữ phím nào thì ưu tiên phím đó, để tay run nhẹ không bị đếm lại
+function keyAt(w, x, y, held){
+  const r = rect(w); if (!r) return;
+  const [px,py] = flat(w,r,x,y);
+  const far = ([,bx,by,bw]) => Math.hypot(Math.max(bx-px, 0, px-bx-bw), Math.max(by-py, 0, py-by-42));
+  const all = keys(w);
+  return all.find(b => b[0] === held && far(b) <= 6) ?? all.filter(b => far(b) <= 10).sort((a,b) => far(a)-far(b))[0];
+}
+const HOLD = 1000; // giữ bao lâu thì chọn phím (ms)
+function holdKey(gr, x, y, t){
+  if (gr.done) return; // mỗi lần chụm chỉ chọn một phím
+  const b = keyAt(gr.w, x, y, gr.key);
+  if (b?.[0] !== gr.key) { gr.key = b?.[0]; gr.since = t; }
+  if (!b) return;
+  const k = Math.min(1, (t-gr.since)/HOLD);
+  g.strokeStyle = '#ff3030'; g.lineWidth = 7;
+  g.beginPath(); g.arc(x, y, 28, -Math.PI/2, -Math.PI/2 + k*2*Math.PI); g.stroke();
+  if (k >= 1) { gr.done = true; b[4](); }
+}
+
 function drawWin(w){
   const r = rect(w); if (!r) return;
   const bw0 = Math.ceil(wide(w)*r.k), bh0 = Math.ceil(tall(w)*r.k);
@@ -354,8 +374,9 @@ function drawWin(w){
   }
   if (w.type === 'music') g.fillText((tracks[track]?.name || 'Chưa chọn bài').slice(0,28), 150, 80);
   g.font = '20px system-ui';
+  const lit = w.type === 'kb' && cursor ? keyAt(w, cursor.x, cursor.y, grabs[0]?.w === w ? grabs[0].key : null)?.[0] : null;
   for (const [t,x,y,bw,,id] of buttons(w)) {
-    const over = cursor && inside(...flat(w,r,cursor.x,cursor.y), x, y, bw);
+    const over = w.type === 'kb' ? t === lit : cursor && inside(...flat(w,r,cursor.x,cursor.y), x, y, bw);
     g.fillStyle = over ? '#fff' : '#7ee0d2'; g.beginPath(); g.roundRect(x,y,bw,42,10); g.fill();
     g.fillStyle = '#06231f'; g.fillText(t, x+bw/2, y+21);
     if (id && thumb(id).naturalWidth) g.drawImage(thumb(id), x+2, y+2, bw-4, 50);
@@ -372,7 +393,7 @@ function drawWin(w){
 
 function release(i){
   const gr = grabs[i]; grabs[i] = null;
-  if (!gr || !gr.w || gr.moved || performance.now()-gr.t > 900) return;
+  if (!gr || !gr.w || gr.w.type === 'kb' || gr.moved || performance.now()-gr.t > 900) return;
   const r = rect(gr.w); if (!r) return;
   const [x,y] = flat(gr.w, r, gr.x, gr.y);
   buttons(gr.w).find(([,bx,by,bw]) => inside(x,y,bx,by,bw))?.[4]();
@@ -383,7 +404,7 @@ function hand(i,h){
   const now = Math.hypot(h[4].x-h[8].x, h[4].y-h[8].y)/palm < (pinched[i] ? .55 : .38);
   const x = (h[4].x+h[8].x)/2, y = (h[4].y+h[8].y)/2, t = performance.now();
   if (now && !pinched[i]) {
-    const w = [...wins].sort((a,b)=>a.d-b.d).find(w => { const r = rect(w); return r && x>r.x && x<r.x+wide(w)*r.k && y>r.y && y<r.y+tall(w)*r.k; });
+    const w = [...wins].sort((a,b)=>b.d-a.d).reverse().find(w => { const r = rect(w); return r && x>r.x && x<r.x+wide(w)*r.k && y>r.y && y<r.y+tall(w)*r.k; });
     const p = w && toScreen(w.dir);
     grabs[i] = {w, t, x, y, palm, d:w?.d, ox:w ? p.x-x : 0, oy:w ? p.y-y : 0, moved:false};
   }
@@ -392,10 +413,10 @@ function hand(i,h){
   const gr = grabs[i]; if (!gr) return;
   if (Math.hypot(x-gr.x, y-gr.y) > Math.min(W,H)*.12 || Math.abs(palm/gr.palm-1) > .3) gr.moved = true;
   if (gr.w) {
-    if (gr.moved) {
+    if (gr.moved && !gr.done) {
       gr.w.dir = toWorld(x+gr.ox, y+gr.oy);
       gr.w.d = Math.min(3, Math.max(.5, gr.d*(gr.palm/palm)**1.5));
-    }
+    } else if (!gr.moved && gr.w.type === 'kb') holdKey(gr, x, y, t);
   } else if (!gr.moved && !gr.done) {
     const k = (t-gr.t)/3000;
     g.strokeStyle = '#fff'; g.lineWidth = 7;
