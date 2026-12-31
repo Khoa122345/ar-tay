@@ -25,7 +25,7 @@ input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7
 <div id="bar"><button id="sph">360°</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
 <div id="menu">
   <h1>Tay không AR</h1>
-  <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ. Trên bàn phím tìm kiếm: chụm giữ 1 giây trên phím để chọn.</p>
+  <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ. Trên bàn phím tìm kiếm: chụm giữ 1 giây trên phím để chọn. Chụm vào video: phát hoặc dừng.</p>
   <label>Chọn nhạc: <input type="file" id="files" accept="audio/*" multiple></label>
   <label><input type="checkbox" id="vr"> Chia đôi màn hình (dùng kính VR Box)</label>
   <label><input type="checkbox" id="front"> Dùng camera trước (để thử)</label>
@@ -145,6 +145,22 @@ function playVideo(id){
 }
 const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+// YouTube gửi về trạng thái đang phát, thời gian, tốc độ, tiếng
+const player = {};
+addEventListener('message', e => {
+  if (e.origin !== 'https://www.youtube.com' || e.source !== $('tv').querySelector('iframe')?.contentWindow) return;
+  try { Object.assign(player, JSON.parse(e.data).info); } catch {}
+});
+setInterval(() => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', '*')), 1000);
+const playPause = () => command(player.playerState === 1 || player.playerState === 3 ? 'pauseVideo' : 'playVideo');
+const seekBy = d => { if (player.currentTime == null) return; player.currentTime = Math.max(0, player.currentTime + d); command('seekTo', [player.currentTime, true]); };
+const SPEEDS = [1, 1.25, 1.5, 2, .5];
+const nextSpeed = () => { player.playbackRate = SPEEDS[(SPEEDS.indexOf(player.playbackRate ?? 1)+1) % SPEEDS.length]; command('setPlaybackRate', [player.playbackRate]); };
+function toggleSound(){
+  if (!player.muted) command('mute');
+  else $('tv').querySelector('iframe')?.contentWindow.postMessage('{"event":"command","func":"unMute","args":[]}', '*'); // chỉ một bên phát tiếng
+  player.muted = !player.muted;
+}
 // Chỉ duỗi ngón trỏ rồi quẹt ngang: chuyển video
 function swipe(h){
   const d = n => Math.hypot(h[0].x-h[n].x, h[0].y-h[n].y);
@@ -210,7 +226,8 @@ function buttons(w){
   if (w.type === 'kb') return keys(w);
   if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], [ENV[env],404,7,96,nextEnv], ['✕',508,7,48,()=>close(w)]];
   const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
-  if (w.type === 'yt') items.push(['360°',8,4,70,toggle360], ['Tìm',86,4,80,()=>{ open('kb'); note = ''; }]);
+  if (w.type === 'yt') items.push(['360°',8,4,70,toggle360], ['Tìm',86,4,80,()=>{ open('kb'); note = ''; }],
+    ['−10s',174,4,54,()=>seekBy(-10)], ['+10s',236,4,54,()=>seekBy(10)], [(player.playbackRate ?? 1)+'x',298,4,54,nextSpeed], [player.muted ? '🔇' : '🔊',360,4,54,toggleSound]);
   if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
   if (w.type === 'yt') items.push(['Phát',8,322,92,()=>command('playVideo')], ['Dừng',104,322,92,()=>command('pauseVideo')]);
 
@@ -352,7 +369,7 @@ function drawWin(w){
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
   g.font = '20px system-ui';
   if (w.type === 'kb') g.fillText(note || (query.slice(-40) + '|'), 260, 32);
-  else if (w.type !== 'menu') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], wide(w)/2, 28);
+  else if (w.type !== 'menu' && w.type !== 'yt') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], wide(w)/2, 28);
   if (w.type === 'clock') {
     g.font = '52px system-ui'; g.fillText(new Date().toLocaleTimeString('vi-VN'), 150, 95);
     g.font = '18px system-ui'; g.fillText(new Date().toLocaleDateString('vi-VN'), 150, 145);
@@ -381,7 +398,9 @@ function release(i){
   if (!gr || !gr.w || gr.w.type === 'kb' || gr.moved || performance.now()-gr.t > 900) return;
   const r = rect(gr.w); if (!r) return;
   const [x,y] = flat(gr.w, r, gr.x, gr.y);
-  buttons(gr.w).find(([,bx,by,bw]) => inside(x,y,bx,by,bw))?.[4]();
+  const hit = buttons(gr.w).find(([,bx,by,bw]) => inside(x,y,bx,by,bw));
+  if (hit) hit[4]();
+  else if (gr.w.type === 'yt' && y > 50 && y < 312) playPause(); // chụm thẳng vào video
 }
 // Khoảng cách hai đầu ngón so với chiều dài lòng bàn tay: nhỏ hơn = phải sát nhau hơn
 const PINCH_ON = .22, PINCH_OFF = .32;
