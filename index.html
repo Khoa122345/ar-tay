@@ -44,7 +44,7 @@ const eye = document.createElement('canvas'), g = eye.getContext('2d');
 const video = document.createElement('video');
 video.playsInline = true; video.muted = true;
 
-let cursor = null, lastDetect = 0, wait = 50, smooth = [], landmarker, hands = [], last = -1, raw = null;
+let cursor = null, lastDetect = 0, seen = 0, wait = 50, smooth = [], landmarker, hands = [], last = -1, raw = null;
 let R = [1,0,0, 0,1,0, 0,0,1], f = 500, W = 1, H = 1;
 const wins = [], grabs = [null,null], pinched = [false,false];
 const audio = new Audio(); let tracks = [], track = 0;
@@ -188,14 +188,15 @@ function showTV(){
 
 // Cửa sổ vẽ trên khung 300x180
 const inside = (px,py,x,y,bw) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+45;
-const tall = w => w.type === 'yt' ? 340 : 180;
+const tall = w => w.type === 'yt' ? 340 : w.type === 'menu' ? 56 : 180;
+const wide = w => w.type === 'menu' ? 460 : 300;
 const rect = w => {
   const p = toScreen(w.dir); if (!p) return null;
-  const k = Math.min(W,H)*(w.type==='yt' ? 1.3 : .75)/300/w.d;
-  return {k, x:p.x-150*k, y:p.y-tall(w)/2*k};
+  const k = Math.min(W,H)*(w.type==='yt' ? 1.3 : w.type==='menu' ? .6 : .75)/300/w.d;
+  return {k, x:p.x-wide(w)/2*k, y:p.y-tall(w)/2*k};
 };
 function buttons(w){
-  if (w.type === 'menu') return [['Đồng hồ',20,44,125,()=>open('clock',-60)], ['Nhạc',155,44,125,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',20,90,125,toggleGame], ['YouTube',155,90,125,()=>open('yt')], ['Đóng',90,136,120,()=>close(w)]];
+  if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], ['✕',404,7,48,()=>close(w)]];
   const items = [['✕',250,8,42,()=>close(w)]];
   if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',10+i*95,272,90,()=>playVideo(id),id]));
   if (w.type === 'yt') items.push(['Phát',10,218,85,()=>command('playVideo')], ['Dừng',105,218,85,()=>command('pauseVideo')], ['Đổi link',200,218,90,setLink]);
@@ -215,10 +216,10 @@ audio.onended = next;
 function drawWin(w){
   const r = rect(w); if (!r) return;
   g.save(); g.translate(r.x,r.y); g.scale(r.k,r.k);
-  g.fillStyle = 'rgba(16,28,44,.85)'; g.beginPath(); g.roundRect(0,0,300,tall(w),18); g.fill();
+  g.fillStyle = 'rgba(16,28,44,.85)'; g.beginPath(); g.roundRect(0,0,wide(w),tall(w),18); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
   g.font = '20px system-ui';
-  g.fillText({menu:'Menu', clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], 150, 28);
+  if (w.type !== 'menu') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], 150, 28);
   if (w.type === 'clock') {
     g.font = '52px system-ui'; g.fillText(new Date().toLocaleTimeString('vi-VN'), 150, 95);
     g.font = '18px system-ui'; g.fillText(new Date().toLocaleDateString('vi-VN'), 150, 145);
@@ -248,7 +249,7 @@ function hand(i,h){
   const now = Math.hypot(h[4].x-h[8].x, h[4].y-h[8].y)/palm < (pinched[i] ? .55 : .38);
   const x = (h[4].x+h[8].x)/2, y = (h[4].y+h[8].y)/2, t = performance.now();
   if (now && !pinched[i]) {
-    const w = [...wins].sort((a,b)=>a.d-b.d).find(w => { const r = rect(w); return r && x>r.x && x<r.x+300*r.k && y>r.y && y<r.y+tall(w)*r.k; });
+    const w = [...wins].sort((a,b)=>a.d-b.d).find(w => { const r = rect(w); return r && x>r.x && x<r.x+wide(w)*r.k && y>r.y && y<r.y+tall(w)*r.k; });
     const p = w && toScreen(w.dir);
     grabs[i] = {w, t, x, y, palm, d:w?.d, ox:w ? p.x-x : 0, oy:w ? p.y-y : 0, moved:false};
   }
@@ -306,9 +307,12 @@ function loop(){
 
   if (video.currentTime !== last && performance.now() - lastDetect > wait) {
     last = video.currentTime; lastDetect = performance.now();
-    hands = landmarker.detectForVideo(video, performance.now()).landmarks;
+    const found = landmarker.detectForVideo(video, performance.now()).landmarks;
+    // Mất dấu tay trong chốc lát thì giữ nguyên, để không bị rớt cửa sổ đang kéo
+    if (found.length) { hands = found; seen = performance.now(); }
+    else if (performance.now() - seen > 250) hands = [];
     // Máy chậm thì tự giãn nhịp nhận diện để hình không giật
-    wait = Math.min(120, Math.max(40, (performance.now()-lastDetect)*2));
+    wait = Math.min(120, Math.max(33, (performance.now()-lastDetect)*1.6));
   }
   // Phủ kín khung hình bằng ảnh camera
   const s = Math.max(W/video.videoWidth, H/video.videoHeight);
@@ -322,7 +326,9 @@ function loop(){
   // Làm mượt khung xương giữa các lần nhận diện
   smooth = pts.map((h,i) => h.map((p,n) => {
     const q = smooth[i]?.[n] ?? p;
-    return {x:q.x+(p.x-q.x)*.5, y:q.y+(p.y-q.y)*.5};
+    // Đứng yên thì lọc mạnh cho đỡ rung, di chuyển nhanh thì bám sát
+    const k = Math.min(.85, Math.max(.2, Math.hypot(p.x-q.x, p.y-q.y)/50));
+    return {x:q.x+(p.x-q.x)*k, y:q.y+(p.y-q.y)*k};
   }));
   pts.splice(0, pts.length, ...smooth);
   updateR();
