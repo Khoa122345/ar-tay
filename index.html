@@ -32,6 +32,7 @@ input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7
   <label><input type="checkbox" id="front"> Dùng camera trước (để thử)</label>
   <input id="link" type="url" placeholder="Dán link YouTube vào đây">
   <label>Ảnh 360° của bạn (tỉ lệ 2:1): <input type="file" id="pic" accept="image/*"></label>
+  <input id="key" type="url" placeholder="Khoá API YouTube (để tìm kiếm)">
   <button id="go">Bắt đầu</button>
   <div id="msg"></div>
 </div>
@@ -202,6 +203,7 @@ function showTV(){
     fr.style.width = tv360 ? '1920px' : '960px'; fr.style.height = tv360 ? '1080px' : '540px';
     fr.style.clipPath = isIOS ? 'none' : clip.replace(/[\d.]+(?=px)/g, n => n*2);
     if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k/2})`;
+    if (wins.some(x => x.type === 'kb')) fr.style.visibility = 'hidden';
     if (tv360) {
       const z = Math.max(W/1920, H/1080);
       fr.style.visibility = 'visible'; fr.style.clipPath = 'none';
@@ -212,17 +214,18 @@ function showTV(){
 
 // Cửa sổ vẽ trên khung 300x180
 const inside = (px,py,x,y,bw) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+45;
-const tall = w => w.type === 'yt' ? 380 : w.type === 'menu' ? 56 : 180;
-const wide = w => w.type === 'menu' ? 564 : w.type === 'yt' ? 480 : 300;
+const tall = w => w.type === 'yt' ? 380 : w.type === 'kb' ? 268 : w.type === 'menu' ? 56 : 180;
+const wide = w => w.type === 'menu' ? 564 : w.type === 'yt' ? 480 : w.type === 'kb' ? 520 : 300;
 const rect = w => {
   const p = toScreen(w.dir); if (!p) return null;
-  const k = (w.type==='yt' ? Math.min(W*.96/480, H*.96/380) : Math.min(W,H)*(w.type==='menu' ? .6 : .75)/300)/w.d;
+  const k = (w.type==='yt' ? Math.min(W*.96/480, H*.96/380) : Math.min(W,H)*(w.type==='menu' || w.type==='kb' ? .6 : .75)/300)/w.d;
   return {k, x:p.x-wide(w)/2*k, y:p.y-tall(w)/2*k};
 };
 function buttons(w){
+  if (w.type === 'kb') return keys(w);
   if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], [ENV[env],404,7,96,nextEnv], ['✕',508,7,48,()=>close(w)]];
   const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
-  if (w.type === 'yt') items.push(['360°',8,4,70,toggle360]);
+  if (w.type === 'yt') items.push(['360°',8,4,70,toggle360], ['Tìm',86,4,80,()=>{ open('kb'); note = ''; }]);
   if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
   if (w.type === 'yt') items.push(['Phát',8,322,60,()=>command('playVideo')], ['Dừng',72,322,60,()=>command('pauseVideo')], ['Link',136,322,60,setLink]);
 
@@ -307,6 +310,33 @@ function flat(w,r,px,py){ // điểm trên màn hình -> toạ độ trong cửa
   const x = (px-r.x)/r.k, u = x/wide(w)*2-1;
   return [x, tall(w)/2 + ((py-r.y)/r.k - tall(w)/2)/(1+CURVE*u*u)];
 }
+// Bàn phím ảo và tìm kiếm (YouTube Data API)
+let query = '', note = '';
+try { $('key').value = localStorage.getItem('ytkey') || ''; } catch {}
+$('key').onchange = () => { try { localStorage.setItem('ytkey', $('key').value.trim()); } catch {} };
+async function search(kb){
+  const key = $('key').value.trim();
+  if (!key) { note = 'Chưa có khoá API (nhập ở màn hình đầu)'; return; }
+  if (!query.trim()) return;
+  note = 'Đang tìm…';
+  try {
+    const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams({part:'id', type:'video', videoEmbeddable:'true', maxResults:9, q:query, key}));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || res.status);
+    const ids = data.items.map(i => i.id.videoId);
+    if (!ids.length) { note = 'Không thấy video nào'; return; }
+    list = ids; note = ''; playVideo(ids[0]); close(kb);
+  } catch (e) { note = 'Lỗi: ' + String(e.message).slice(0,36); }
+}
+function keys(w){
+  const out = [];
+  ['QWERTYUIOP','ASDFGHJKL','ZXCVBNM'].forEach((row,j) => [...row].forEach((c,i) =>
+    out.push([c, 12+j*24+i*50, 64+j*50, 46, () => { query += c.toLowerCase(); note = ''; }])));
+  out.push(['⌫',410,164,90,()=>{ query = query.slice(0,-1); }], ['✕',12,214,70,()=>close(w)],
+    ['Cách',92,214,290,()=>{ query += ' '; }], ['Tìm',392,214,116,()=>search(w)]);
+  return out;
+}
+
 function drawWin(w){
   const r = rect(w); if (!r) return;
   const bw0 = Math.ceil(wide(w)*r.k), bh0 = Math.ceil(tall(w)*r.k);
@@ -316,7 +346,8 @@ function drawWin(w){
   g.fillStyle = 'rgba(16,28,44,.85)'; g.beginPath(); g.roundRect(0,0,wide(w),tall(w),18); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
   g.font = '20px system-ui';
-  if (w.type !== 'menu') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], wide(w)/2, 28);
+  if (w.type === 'kb') g.fillText(note || (query.slice(-40) + '|'), 260, 32);
+  else if (w.type !== 'menu') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], wide(w)/2, 28);
   if (w.type === 'clock') {
     g.font = '52px system-ui'; g.fillText(new Date().toLocaleTimeString('vi-VN'), 150, 95);
     g.font = '18px system-ui'; g.fillText(new Date().toLocaleDateString('vi-VN'), 150, 145);
