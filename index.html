@@ -14,7 +14,6 @@ label{background:none;color:#fff;padding:0}
 #msg{min-height:1.4em}
 input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7ee0d2;background:#fff;color:#000;min-width:0}
 #bar{position:fixed;z-index:3;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:none;gap:8px}
-#bar input{flex:1}
 #menu{z-index:4;background:#101c2c}
 #tv div{position:fixed;top:0;height:100%;overflow:hidden;pointer-events:none}
 #tv iframe{position:absolute;left:0;top:0;width:480px;height:270px;border:0;transform-origin:0 0;pointer-events:auto}
@@ -23,14 +22,13 @@ input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7
 <body>
 <canvas id="c"></canvas>
 <div id="tv"></div>
-<div id="bar"><input id="link2" type="url" placeholder="Dán link YouTube"><button id="play">Mở video</button><button id="sph">360°</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
+<div id="bar"><button id="sph">360°</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
 <div id="menu">
   <h1>Tay không AR</h1>
   <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ. Trên bàn phím tìm kiếm: chụm giữ 1 giây trên phím để chọn.</p>
   <label>Chọn nhạc: <input type="file" id="files" accept="audio/*" multiple></label>
   <label><input type="checkbox" id="vr"> Chia đôi màn hình (dùng kính VR Box)</label>
   <label><input type="checkbox" id="front"> Dùng camera trước (để thử)</label>
-  <input id="link" type="url" placeholder="Dán link YouTube vào đây">
   <label>Ảnh 360° của bạn (tỉ lệ 2:1): <input type="file" id="pic" accept="image/*"></label>
   <input id="key" type="url" placeholder="Khoá API YouTube (để tìm kiếm)">
   <button id="go">Bắt đầu</button>
@@ -145,14 +143,8 @@ function playVideo(id){
   videoId = id; page = Math.floor(list.indexOf(id)/3);
   command('loadVideoById', [id]);
 }
-function useLink(text){
-  const m = text.match(/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/);
-  if (!m) return false;
-  if (!list.includes(m[1])) list.unshift(m[1]);
-  try { localStorage.setItem('videos', JSON.stringify(list)); } catch {}
-  playVideo(m[1]);
-  return true;
-}
+const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 // Chỉ duỗi ngón trỏ rồi quẹt ngang: chuyển video
 function swipe(h){
   const d = n => Math.hypot(h[0].x-h[n].x, h[0].y-h[n].y);
@@ -166,13 +158,7 @@ function swipe(h){
     playVideo(list[(list.indexOf(videoId) + (dx<0 ? 1 : -1) + list.length) % list.length]);
   }
 }
-const setLink = () => $('link2').focus();
-$('play').onclick = () => {
-  if (useLink($('link2').value)) { $('link2').value = ''; $('link2').blur(); }
-  else { $('link2').value = ''; $('link2').placeholder = 'Link chưa đúng, dán lại'; }
-};
-const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+
 // YouTube 360°: phóng video kín màn hình và xoay góc nhìn theo điện thoại
 let tv360 = false, yaw0 = 0, lastLook = 0, hold = 0;
 const heading = () => { const d = toWorld(W/2,H/2); return [Math.atan2(d[0],d[1])*180/Math.PI, Math.asin(d[2])*180/Math.PI]; };
@@ -187,7 +173,6 @@ function look(){
 function showTV(){
   const box = $('tv'), w = wins.find(w => w.type === 'yt');
   $('bar').style.display = w && !$('vr').checked ? 'flex' : 'none';
-  $('link2').style.display = $('play').style.display = tv360 ? 'none' : '';
   $('bar').style.justifyContent = 'flex-end';
   if (!w) { box.innerHTML = ''; if (tv360) toggle360(); return; }
   const eyes = $('vr').checked ? 2 : 1;
@@ -227,7 +212,7 @@ function buttons(w){
   const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
   if (w.type === 'yt') items.push(['360°',8,4,70,toggle360], ['Tìm',86,4,80,()=>{ open('kb'); note = ''; }]);
   if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
-  if (w.type === 'yt') items.push(['Phát',8,322,60,()=>command('playVideo')], ['Dừng',72,322,60,()=>command('pauseVideo')], ['Link',136,322,60,setLink]);
+  if (w.type === 'yt') items.push(['Phát',8,322,92,()=>command('playVideo')], ['Dừng',104,322,92,()=>command('pauseVideo')]);
 
   if (w.type === 'music') items.push([audio.paused?'Phát':'Dừng',20,120,125,toggle], ['Bài tiếp',155,120,125,next]);
   return items;
@@ -398,10 +383,12 @@ function release(i){
   const [x,y] = flat(gr.w, r, gr.x, gr.y);
   buttons(gr.w).find(([,bx,by,bw]) => inside(x,y,bx,by,bw))?.[4]();
 }
+// Khoảng cách hai đầu ngón so với chiều dài lòng bàn tay: nhỏ hơn = phải sát nhau hơn
+const PINCH_ON = .22, PINCH_OFF = .32;
 function hand(i,h){
   if (!h) { pinched[i] = false; grabs[i] = null; return; }
   const palm = Math.hypot(h[0].x-h[9].x, h[0].y-h[9].y);
-  const now = Math.hypot(h[4].x-h[8].x, h[4].y-h[8].y)/palm < (pinched[i] ? .55 : .38);
+  const now = Math.hypot(h[4].x-h[8].x, h[4].y-h[8].y)/palm < (pinched[i] ? PINCH_OFF : PINCH_ON);
   const x = (h[4].x+h[8].x)/2, y = (h[4].y+h[8].y)/2, t = performance.now();
   if (now && !pinched[i]) {
     const w = [...wins].sort((a,b)=>b.d-a.d).reverse().find(w => { const r = rect(w); return r && x>r.x && x<r.x+wide(w)*r.k && y>r.y && y<r.y+tall(w)*r.k; });
@@ -429,7 +416,6 @@ $('go').onclick = async () => {
   const say = t => $('msg').textContent = t;
   $('go').disabled = true;
   if ($('pic').files[0]) { const im = new Image(); im.onload = () => photo = im; im.src = URL.createObjectURL($('pic').files[0]); }
-  useLink($('link').value);
   tracks = [...$('files').files];
   if (tracks.length) { audio.src = URL.createObjectURL(tracks[0]); audio.play().then(()=>audio.pause()).catch(()=>{}); }
   try {
@@ -497,7 +483,7 @@ function loop(){
   const shooting = playGame(pts[0]);
   if (shooting) { pinched[0] = false; grabs[0] = null; } else if (tv360) {
     look();
-    const p = pts[0], on = p && Math.hypot(p[4].x-p[8].x, p[4].y-p[8].y) < .38*Math.hypot(p[0].x-p[9].x, p[0].y-p[9].y);
+    const p = pts[0], on = p && Math.hypot(p[4].x-p[8].x, p[4].y-p[8].y) < (pinched[0] ? PINCH_OFF : PINCH_ON)*Math.hypot(p[0].x-p[9].x, p[0].y-p[9].y);
     pinched[0] = !!on; grabs[0] = null;
     if (!on) hold = 0; else if (!hold) hold = performance.now(); else if (performance.now()-hold > 2000) toggle360();
   } else hand(0,pts[0]);
