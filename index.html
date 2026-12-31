@@ -101,10 +101,10 @@
       position: absolute;
       left: 0;
       top: 0;
-      width: 16px;
-      height: 16px;
-      margin-left: -8px;
-      margin-top: -8px;
+      width: 10px;
+      height: 10px;
+      margin-left: -5px;
+      margin-top: -5px;
       border-radius: 50%;
       border: 1.5px solid #ffffff;
       background: rgba(255, 255, 255, 0.25);
@@ -1557,7 +1557,7 @@
         rawOrientation = e;
       }
 
-      var lastR = 0, headMoving = false;
+      var lastR = 0, headMoving = false, following = false;
       function updateR() {
         if (!rawOrientation) return;
         var k = Math.PI / 180;
@@ -1589,6 +1589,11 @@
         var tNow = performance.now(), dt = Math.min(50, tNow - lastR);
         lastR = tNow;
         headMoving = diff > 0.04;
+        lastR = tNow;
+        // Đứng yên thì khóa hẳn; chỉ bám theo khi thật sự xoay đầu (khoảng 1 độ trở lên)
+        if (diff > 0.06) following = true;
+        else if (diff < 0.01) following = false;
+        if (!following) return;
         var tau = Math.max(22, 90 - diff * 900);
         var gain = 1 - Math.exp(-dt / tau);
         for (var j = 0; j < 9; j++) {
@@ -1805,8 +1810,11 @@
         var t = getWidgetTransform('menu');
         t.x = (x - proj.x) / state.scale;
         t.y = (y - proj.y) / state.scale;
-        applyMenuTransform();
         updateAnchorVisibility();
+        var mw = menuBar.offsetWidth * state.scale;
+        t.s = mw ? Math.max(1, Math.min(2, W * 0.96 / mw)) : 2;
+        applyMenuTransform();
+        syncRightEye();
         setStatus('Đã mở menu tại vị trí ngón tay');
       }
 
@@ -2280,6 +2288,24 @@
         el.classList.toggle('holding', holding);
       }
 
+      var BTN_SEL = '.menu-btn, .widget-close, .calc-btn, .kb-key, .music-btn, .music-pick-btn, .music-item, .video-btn';
+      var SNAP_PX = 18;
+      function rectDist(el, x, y) {
+        var r = el.getBoundingClientRect();
+        if (!r.width) return Infinity;
+        return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      }
+      // Ngón tay lệch nhẹ ra ngoài thì hút vào nút gần nhất
+      function guessButton(x, y, panel) {
+        var best = null, bestD = SNAP_PX;
+        (panel || anchorLeft).querySelectorAll(BTN_SEL).forEach(function (b) {
+          if (b.closest('.parked')) return;
+          var d = rectDist(b, x, y);
+          if (d < bestD) { best = b; bestD = d; }
+        });
+        return best;
+      }
+
       function onHandResults(results) {
         handBusy = false;
         var now = performance.now();
@@ -2335,8 +2361,12 @@
         var nextPinch = ratio < (hand.isPinching ? PINCH_OFF_RATIO : PINCH_ON_RATIO);
 
         var elAt = document.elementFromPoint(hand.cursorX, hand.cursorY);
-        var btnEl = elAt ? elAt.closest('.menu-btn, .widget-close, .calc-btn, .kb-key, .music-btn, .music-pick-btn, .music-item, .video-btn') : null;
+        var btnEl = elAt ? elAt.closest(BTN_SEL) : null;
         var panelEl = elAt ? elAt.closest('.ar-menu-bar, .ar-widget') : null;
+        if (!btnEl) btnEl = guessButton(hand.cursorX, hand.cursorY, panelEl);
+        // Đang khép ngón để bấm: giữ nút đã nhắm, tránh trượt sang nút bên cạnh
+        var aimed = hand.hoverEl;
+        if (!hand.isPinching && ratio < 0.4 && aimed && !aimed.hasAttribute('data-kb') && rectDist(aimed, hand.cursorX, hand.cursorY) < 30) btnEl = aimed;
 
         if (btnEl !== hand.hoverEl) {
           if (hand.hoverEl) hand.hoverEl.classList.remove('air-hover');
@@ -2350,6 +2380,7 @@
           hand.pinchStartX = hand.cursorX;
           hand.pinchStartY = hand.cursorY;
           hand.pinchTargetEl = btnEl || panelEl || null;
+          hand.pinchBtn = btnEl;
           hand.pinchOnScreen = cinema && !hand.pinchTargetEl && onScreen(hand.cursorX, hand.cursorY);
           hand.isGrabbing = false;
           hand.menuTriggeredThisPinch = false;
@@ -2428,9 +2459,10 @@
         if (!nextPinch && hand.isPinching) {
           var tapDuration = now - hand.pinchStartTime;
           if (!hand.isGrabbing && !hand.dwellTriggered && tapDuration < 380 && now - hand.lastClickTime > 250) {
-            if (btnEl && !btnEl.hasAttribute('data-kb')) {
+            var target = hand.pinchBtn || btnEl;
+            if (target && !target.hasAttribute('data-kb')) {
               hand.lastClickTime = now;
-              btnEl.click();
+              target.click();
             }
           }
           if (hand.pinchTargetEl) hand.pinchTargetEl.classList.remove('grabbing');
@@ -2584,7 +2616,7 @@
             anchorRight.classList.remove('hidden-behind');
             var tx = (proj.x - W / 2) + state.smoothDragX;
             var ty = (proj.y - H / 2) + state.smoothDragY;
-            var tf = 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0) scale(' + state.smoothScale.toFixed(3) + ')';
+            var tf = 'translate3d(' + Math.round(tx) + 'px,' + Math.round(ty) + 'px,0) scale(' + state.smoothScale.toFixed(3) + ')';
             anchorLeft.style.transform = tf;
             anchorRight.style.transform = tf;
           }
@@ -2818,7 +2850,7 @@
         cur.parentNode.insertBefore(c, cur);
         return c;
       });
-      var BONES = [[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]];
+      var BONES = [[1,2,3,4],[2,5,6,7,8]];
 
       var lastDrawn = '', shown = null;
       function drawHand() {
@@ -2841,7 +2873,7 @@
           g.clearRect(0, 0, W, H);
           if (!pts) return;
           g.lineCap = g.lineJoin = 'round';
-          g.lineWidth = 5;
+          g.lineWidth = 2;
           g.strokeStyle = 'rgba(56,189,248,0.75)';
           BONES.forEach(function (chain) {
             g.beginPath();
@@ -2849,9 +2881,10 @@
             g.stroke();
           });
           pts.forEach(function (p, i) {
-            var tip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
+            if (i < 1 || i > 8) return;
+            var tip = i === 4 || i === 8;
             g.beginPath();
-            g.arc(p.x, p.y, tip ? 7 : 3, 0, Math.PI * 2);
+            g.arc(p.x, p.y, tip ? 3.5 : 1.5, 0, Math.PI * 2);
             g.fillStyle = tip ? '#facc15' : '#fff';
             g.fill();
           });
