@@ -170,6 +170,7 @@ $('play').onclick = () => {
   else { $('link2').value = ''; $('link2').placeholder = 'Link chưa đúng, dán lại'; }
 };
 const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 function showTV(){
   const box = $('tv'), w = wins.find(w => w.type === 'yt');
   $('bar').style.display = w ? 'flex' : 'none';
@@ -184,7 +185,7 @@ function showTV(){
     d.style.left = i*W+'px'; d.style.width = W+'px';
     const fr = d.firstChild;
     fr.style.visibility = r ? 'visible' : 'hidden';
-    fr.style.clipPath = clip;
+    fr.style.clipPath = isIOS ? 'none' : clip;
     if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k})`;
   });
 }
@@ -249,7 +250,8 @@ function drawWin(w){
   const out2 = eye.getContext('2d'), n = 40, sw = bw0/n;
   for (let i=0;i<n;i++){
     const u = (i+.5)/n*2-1, h = bh0*(1+CURVE*u*u);
-    out2.drawImage(buf, i*sw, 0, sw, bh0, r.x+i*sw, r.y-(h-bh0)/2, sw+.6, h);
+    const x0 = Math.round(r.x+i*sw), x1 = Math.round(r.x+(i+1)*sw);
+    out2.drawImage(buf, i*sw, 0, sw, bh0, x0, r.y-(h-bh0)/2, x1-x0, h);
   }
 }
 
