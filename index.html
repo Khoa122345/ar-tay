@@ -856,6 +856,16 @@
     .photo-frame img{width:100%;height:100%;object-fit:contain;display:block;}
     .photo-arrow{position:absolute;top:50%;margin-top:-20px;width:40px;height:40px;}
     .lib-row{flex-wrap:wrap;justify-content:center;}
+    .sp-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-bottom:6px;}
+    .sp-bar .music-btn{font-size:11px;padding:6px 9px;}
+    .sp-bar .music-btn.on{background:#0ea5e9;}
+    .sp-map{position:relative;width:170px;height:170px;margin:0 auto 8px;border-radius:50%;border:1px solid #64748b;background:rgba(0,0,0,.35);touch-action:none;}
+    .sp-map::after{content:"🙂";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;}
+    .sp-front{position:absolute;top:3px;width:100%;text-align:center;font-size:10px;color:#cbd5e1;}
+    .sp-dot{position:absolute;width:30px;height:30px;margin:-15px;border-radius:50%;background:#1e293b;border:2px solid #38bdf8;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;}
+    .sp-side{position:absolute;top:18%;bottom:18%;width:64px;z-index:8;pointer-events:none;}
+    .sp-icon{position:absolute;left:0;width:64px;text-align:center;line-height:1;display:none;}
+    #widget-music .music-list{max-height:40px;}
   </style>
 </head>
 <body>
@@ -907,6 +917,11 @@
                 <button id="music-play-btn" class="music-btn primary" data-music="toggle">▶</button>
                 <button class="music-btn" data-music="next">⏭</button>
               </div>
+              <div class="sp-bar">
+                <button class="music-btn on" data-sm="tu">Tự xếp</button><button class="music-btn" data-sm="8d">8D</button><button class="music-btn" data-sm="16d">16D</button>
+                <button class="music-btn" data-sm="front">Trước</button><button class="music-btn" data-sm="back">Sau lưng</button><button class="music-btn" data-sm="side">Hai bên</button>
+              </div>
+              <div class="sp-map"><div class="sp-front">Phía trước</div><div class="sp-dot" data-sp="0">L</div><div class="sp-dot" data-sp="1">R</div><div class="sp-dot" data-sp="2">L</div><div class="sp-dot" data-sp="3">R</div></div>
               <div class="music-actions">
                 <button class="music-pick-btn" data-music="pick">➕ Thêm MP3 (tự lưu)</button>
                 <button class="music-pick-btn danger" data-music="remove">🗑</button>
@@ -2381,6 +2396,8 @@
           hand.pinchStartY = hand.cursorY;
           hand.pinchTargetEl = btnEl || panelEl || null;
           hand.pinchBtn = btnEl;
+          hand.dragDot = spDotAt(hand.cursorX, hand.cursorY);
+          if (hand.dragDot) { hand.pinchTargetEl = hand.dragDot; hand.pinchBtn = null; }
           hand.pinchOnScreen = cinema && !hand.pinchTargetEl && onScreen(hand.cursorX, hand.cursorY);
           hand.isGrabbing = false;
           hand.menuTriggeredThisPinch = false;
@@ -2410,7 +2427,9 @@
           hand.dwellTriggered = false;
         }
 
-        if (hand.isPinching) {
+        if (hand.isPinching && hand.dragDot) spDrag(+hand.dragDot.getAttribute('data-sp'), hand.cursorX, hand.cursorY);
+
+        if (hand.isPinching && !hand.dragDot) {
           var heldMs = now - hand.pinchStartTime;
           if (!hand.pinchTargetEl && !hand.pinchOnScreen && !state.menuOpen && !hand.menuTriggeredThisPinch) {
             showHolding = true;
@@ -2459,7 +2478,7 @@
         if (!nextPinch && hand.isPinching) {
           var tapDuration = now - hand.pinchStartTime;
           if (!hand.isGrabbing && !hand.dwellTriggered && tapDuration < 380 && now - hand.lastClickTime > 250) {
-            var target = hand.pinchBtn || btnEl;
+            var target = hand.dragDot ? null : hand.pinchBtn || btnEl;
             if (target && !target.hasAttribute('data-kb')) {
               hand.lastClickTime = now;
               target.click();
@@ -2925,6 +2944,137 @@
         window.addEventListener('deviceorientation', onDeviceOrientation);
         initMediaPipe();
       }
+
+      // ================= LOA KHÔNG GIAN =================
+      var spMode = 'tu', spAng = 0, spCtx = null, spNodes = [];
+      var spPos = [{ x: -0.5, y: 0.4 }, { x: 0.5, y: 0.4 }, { x: -0.5, y: -0.4 }, { x: 0.5, y: -0.4 }];
+      var spPresets = { front: [-0.35, 0.55, 0.35, 0.55], back: [-0.3, -0.45, 0.3, -0.45], side: [-0.65, 0, 0.65, 0] };
+
+      function spInit() {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (spCtx) { spCtx.resume(); return; }
+        spCtx = new AC();
+        spCtx.resume();
+        var src = spCtx.createMediaElementSource(audioPlayer);
+        var stereo = spCtx.createGain();
+        stereo.channelCount = 2; stereo.channelCountMode = 'explicit';
+        var split = spCtx.createChannelSplitter(2);
+        src.connect(stereo); stereo.connect(split);
+        // Vang phòng: tiếng ồn tắt dần
+        var rev = spCtx.createConvolver(), n = Math.floor(spCtx.sampleRate * 1.4);
+        var ir = spCtx.createBuffer(2, n, spCtx.sampleRate);
+        for (var c = 0; c < 2; c++) {
+          var d = ir.getChannelData(c);
+          for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+        }
+        rev.buffer = ir;
+        rev.connect(spCtx.destination);
+        spPos.forEach(function (_, k) {
+          var g = spCtx.createGain(), lp = spCtx.createBiquadFilter(), pan = spCtx.createPanner(), wet = spCtx.createGain();
+          pan.panningModel = 'HRTF';
+          pan.distanceModel = 'inverse';
+          pan.refDistance = 1.5;
+          split.connect(g, k % 2);
+          g.connect(lp); lp.connect(pan); pan.connect(spCtx.destination);
+          lp.connect(wet); wet.connect(rev);
+          spNodes.push({ g: g, lp: lp, pan: pan, wet: wet });
+        });
+      }
+
+      // Vị trí đang nghe được (đã tính xoay 8D / 16D)
+      function spNow(k) {
+        var p = spPos[k], a = spMode === '8d' ? spAng : spMode === '16d' ? (k % 2 ? -spAng : spAng) : 0;
+        return { x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) };
+      }
+
+      var spSides = [];
+      ['eye-left', 'eye-right'].forEach(function (eye) {
+        ['left', 'right'].forEach(function (side) {
+          var box = document.createElement('div');
+          box.className = 'sp-side';
+          box.style[side] = '2px';
+          for (var k = 0; k < 4; k++) box.innerHTML += '<div class="sp-icon">🔊<br><small>' + (k % 2 ? 'R' : 'L') + '</small></div>';
+          document.getElementById(eye).appendChild(box);
+          spSides.push({ el: box, sign: side === 'left' ? -1 : 1 });
+        });
+      });
+
+      var spLast = performance.now();
+      setInterval(function () {
+        var t = performance.now(), dt = (t - spLast) / 1000;
+        spLast = t;
+        if (!audioPlayer.paused && (spMode === '8d' || spMode === '16d')) spAng += dt * 0.8;
+        var count = spMode === '16d' ? 4 : 2, show = state.openWidgets.music || !audioPlayer.paused;
+        for (var k = 0; k < 4; k++) {
+          var p = spNow(k), on = k < count, dist = Math.hypot(p.x, p.y);
+          var node = spNodes[k];
+          if (node) {
+            var at = spCtx.currentTime;
+            node.g.gain.setTargetAtTime(on ? 2 / count : 0, at, 0.05);
+            if (node.pan.positionX) {
+              node.pan.positionX.setTargetAtTime(p.x * 4, at, 0.05);
+              node.pan.positionZ.setTargetAtTime(-p.y * 4, at, 0.05);
+            } else node.pan.setPosition(p.x * 4, 0, -p.y * 4);
+            node.lp.frequency.setTargetAtTime(p.y < 0 ? 18000 + p.y * 14000 : 18000, at, 0.05);
+            node.wet.gain.setTargetAtTime(dist * 0.35, at, 0.05);
+          }
+          document.querySelectorAll('.sp-dot[data-sp="' + k + '"]').forEach(function (d) {
+            d.style.display = on ? 'flex' : 'none';
+            d.style.left = (50 + p.x * 50) + '%';
+            d.style.top = (50 - p.y * 50) + '%';
+          });
+          spSides.forEach(function (sd) {
+            var icon = sd.el.children[k], here = show && on && (sd.sign < 0 ? p.x <= 0 : p.x > 0);
+            icon.style.display = here ? 'block' : 'none';
+            icon.style.top = (50 - p.y * 45) + '%';
+            icon.style.fontSize = Math.round(46 - Math.min(1, dist) * 26) + 'px';
+            icon.style.opacity = p.y < 0 ? 0.45 : 1;
+          });
+        }
+      }, 50);
+
+      function spDrag(k, x, y) {
+        var map = anchorLeft.querySelector('.sp-map').getBoundingClientRect();
+        var px = (x - map.left) / map.width * 2 - 1, py = 1 - (y - map.top) / map.height * 2;
+        var len = Math.max(1, Math.hypot(px, py));
+        px /= len; py /= len;
+        // Bỏ phần xoay để loa nằm đúng chỗ ngón tay
+        var a = spMode === '8d' ? -spAng : spMode === '16d' ? (k % 2 ? spAng : -spAng) : 0;
+        spPos[k] = { x: px * Math.cos(a) - py * Math.sin(a), y: px * Math.sin(a) + py * Math.cos(a) };
+      }
+      function spDotAt(x, y) {
+        var found = null;
+        anchorLeft.querySelectorAll('.sp-dot').forEach(function (d) { if (rectDist(d, x, y) < 12) found = d; });
+        return found;
+      }
+
+      anchorLeft.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-sm]');
+        if (!b) return;
+        spInit();
+        var v = b.getAttribute('data-sm');
+        if (spPresets[v]) {
+          var q = spPresets[v];
+          spMode = 'tu';
+          spPos[0] = { x: q[0], y: q[1] };
+          spPos[1] = { x: q[2], y: q[3] };
+        } else spMode = v;
+        spAng = 0;
+        anchorLeft.querySelectorAll('[data-sm]').forEach(function (m) { m.classList.toggle('on', m.getAttribute('data-sm') === v); });
+        syncRightEye();
+      });
+
+      var spTouch = -1;
+      anchorLeft.addEventListener('pointerdown', function (e) {
+        var d = e.target.closest('.sp-dot');
+        if (d) { spTouch = +d.getAttribute('data-sp'); e.preventDefault(); }
+      });
+      document.addEventListener('pointermove', function (e) { if (spTouch >= 0) spDrag(spTouch, e.clientX, e.clientY); });
+      ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { spTouch = -1; }); });
+      // Trình duyệt chỉ cho bật âm thanh sau khi chạm thật
+      btnStartAR.addEventListener('click', spInit);
+      document.addEventListener('pointerdown', function () { if (spCtx) spCtx.resume(); });
 
       btnStartAR.addEventListener('click', startAR);
     })();
