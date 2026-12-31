@@ -13,24 +13,26 @@ button,label{font:inherit;padding:12px;border-radius:12px;border:0;background:#7
 label{background:none;color:#fff;padding:0}
 #msg{min-height:1.4em}
 input[type=url]{font:inherit;padding:12px;border-radius:12px;border:2px solid #7ee0d2;background:#fff;color:#000;min-width:0}
-#bar{position:fixed;z-index:3;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:none;gap:8px}
-#menu{z-index:4;background:#101c2c}
-#tv div{position:fixed;top:0;height:100%;overflow:hidden;pointer-events:none}
-#tv iframe{position:absolute;left:0;top:0;width:480px;height:270px;border:0;transform-origin:0 0;pointer-events:auto}
+#menu{z-index:4;background:#101c2c;overflow:auto;justify-content:safe center}
+#tv>div{position:fixed;top:0;height:100%;overflow:hidden;pointer-events:none}
+#tv>div>div{position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0;pointer-events:auto}
+#tv iframe{width:100%;height:100%;border:0}
+textarea,#dmid{font:inherit;padding:12px;border-radius:12px;border:2px solid #7ee0d2;min-width:0}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="tv"></div>
-<div id="bar"><button id="sph">360°</button></div><div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
+<div id="dot" style="position:fixed;z-index:3;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;pointer-events:none;display:none"></div>
 <div id="menu">
   <h1>Tay không AR</h1>
-  <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ. Trên bàn phím tìm kiếm: chụm giữ 1 giây trên phím để chọn. Chụm vào video: phát hoặc dừng.</p>
+  <p>Chụm giữ 3 giây ở chỗ trống: mở menu. Chụm và kéo: di chuyển cửa sổ. Khi đang cầm, đưa tay ra xa hoặc lại gần để đẩy, kéo cửa sổ. Trên bàn phím tìm kiếm: chụm giữ 1 giây trên phím để chọn. Chụm vào video: phát hoặc dừng. Giữ thanh bên phải rồi kéo xuống hoặc lên để lướt.</p>
   <label>Chọn nhạc: <input type="file" id="files" accept="audio/*" multiple></label>
   <label><input type="checkbox" id="vr"> Chia đôi màn hình (dùng kính VR Box)</label>
   <label><input type="checkbox" id="front"> Dùng camera trước (để thử)</label>
   <label>Ảnh 360° của bạn (tỉ lệ 2:1): <input type="file" id="pic" accept="image/*"></label>
-  <input id="key" type="url" placeholder="Khoá API YouTube (để tìm kiếm)">
+  <input id="dmid" type="text" placeholder="Dailymotion Player ID (nhập một lần)">
+  <textarea id="tts" rows="3" placeholder="Link video TikTok, mỗi dòng một link"></textarea>
   <button id="go">Bắt đầu</button>
   <div id="msg"></div>
 </div>
@@ -130,113 +132,122 @@ function playGame(h){
   return true;
 }
 
-let videoId = 'M7lc1UVf-VE'; // video mẫu của YouTube
-if (!location.protocol.startsWith('http')) $('msg').textContent = 'Đang mở từ file nên YouTube sẽ báo lỗi 153. Hãy đưa trang lên link https.';
-let list = [videoId], page = 0, trail = [], lastSwipe = 0;
-try { const saved = JSON.parse(localStorage.getItem('videos')); if (saved?.length) { list = saved; videoId = list[0]; } } catch {}
+if (!location.protocol.startsWith('http')) $('msg').textContent = 'Đang mở từ file nên video có thể không phát. Hãy đưa trang lên link https.';
+let trail = [], lastSwipe = 0, dmLib = false, shown = '', players = [], muted = false, ttPlaying = true;
+const dm = {list:[], i:0, top:0}, tt = {list:[{id:'6718335390845095173'}], i:0}, apps = {dm, tt};
+const isVideo = w => w.type === 'dm' || w.type === 'tt';
 const thumbs = {};
-function thumb(id){
-  if (!thumbs[id]) { thumbs[id] = new Image(); thumbs[id].src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; }
-  return thumbs[id];
+function thumb(url){
+  if (!thumbs[url]) { thumbs[url] = new Image(); thumbs[url].src = url; }
+  return thumbs[url];
 }
-function playVideo(id){
-  videoId = id; page = Math.floor(list.indexOf(id)/3);
-  command('loadVideoById', [id]);
+async function loadDM(q){ // API công khai, không cần khoá
+  const res = await fetch('https://api.dailymotion.com/videos?' + new URLSearchParams({fields:'id,thumbnail_360_url', limit:30, ...q}));
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || res.status);
+  if (!data.list.length) throw new Error('Không thấy video nào');
+  dm.list = data.list.map(v => ({id:v.id, thumb:v.thumbnail_360_url})); dm.i = dm.top = 0;
 }
-const command = (func, args=[]) => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'));
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
-// YouTube gửi về trạng thái đang phát, thời gian, tốc độ, tiếng
-const player = {};
-addEventListener('message', e => {
-  if (e.origin !== 'https://www.youtube.com' || e.source !== $('tv').querySelector('iframe')?.contentWindow) return;
-  try { Object.assign(player, JSON.parse(e.data).info); } catch {}
+function loadLib(){
+  const id = $('dmid').value.trim();
+  if (!/^\w+$/.test(id) || $('dmlib')) return;
+  const e = document.createElement('script'); e.id = 'dmlib';
+  e.src = `https://geo.dailymotion.com/libs/player/${id}.js`;
+  e.onload = () => dmLib = true; e.onerror = () => e.remove();
+  document.head.appendChild(e);
+}
+function openVideo(type){
+  wins.filter(isVideo).forEach(close); open(type);
+  if (type === 'dm') { loadLib(); if (!dm.list.length) loadDM({sort:'trending'}).catch(()=>{}); }
+}
+const toTT = (type, value) => $('tv').querySelectorAll('iframe').forEach((f,i) => {
+  if (type !== 'unMute' || !i) f.contentWindow.postMessage({type, value, 'x-tiktok-player':true}, '*'); // chỉ một bên phát tiếng
 });
-setInterval(() => $('tv').querySelectorAll('iframe').forEach(e => e.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', '*')), 1000);
-const playPause = () => command(player.playerState === 1 || player.playerState === 3 ? 'pauseVideo' : 'playVideo');
-const seekBy = d => { if (player.currentTime == null) return; player.currentTime = Math.max(0, player.currentTime + d); command('seekTo', [player.currentTime, true]); };
-const SPEEDS = [1, 1.25, 1.5, 2, .5];
-const nextSpeed = () => { player.playbackRate = SPEEDS[(SPEEDS.indexOf(player.playbackRate ?? 1)+1) % SPEEDS.length]; command('setPlaybackRate', [player.playbackRate]); };
-function toggleSound(){
-  if (!player.muted) command('mute');
-  else $('tv').querySelector('iframe')?.contentWindow.postMessage('{"event":"command","func":"unMute","args":[]}', '*'); // chỉ một bên phát tiếng
-  player.muted = !player.muted;
+addEventListener('message', e => { if (e.origin === 'https://www.tiktok.com' && e.data?.type === 'onStateChange') ttPlaying = e.data.value === 1; });
+function playPause(w){
+  if (w.type === 'tt') { toTT(ttPlaying ? 'pause' : 'play'); ttPlaying = !ttPlaying; }
+  else players.forEach(v => v.getState().then(st => st.playerIsPlaying ? v.pause() : v.play()));
+}
+function toggleSound(w){
+  muted = !muted;
+  if (w.type === 'tt') toTT(muted ? 'mute' : 'unMute'); else players[0]?.setMute(muted);
+}
+// Lướt: TikTok đổi video, Dailymotion cuộn danh sách mỗi lần 3 video
+function step(w, n){
+  const a = apps[w.type], len = a.list.length; if (!len) return;
+  if (w.type === 'tt') a.i = Math.max(0, Math.min(len-1, a.i+n));
+  else a.top = Math.max(0, Math.min(Math.floor((len-1)/3)*3, a.top+n*3));
 }
 // Chỉ duỗi ngón trỏ rồi quẹt ngang: chuyển video
 function swipe(h){
   const d = n => Math.hypot(h[0].x-h[n].x, h[0].y-h[n].y);
-  if (!h || game || !wins.some(w => w.type==='yt') || !(d(8) > d(6)*1.15 && [12,16,20].every(n => d(n) < d(n-2)*1.15))) { trail = []; return; }
+  const w = wins.find(isVideo);
+  if (!h || game || !w || !(d(8) > d(6)*1.15 && [12,16,20].every(n => d(n) < d(n-2)*1.15))) { trail = []; return; }
   const t = performance.now();
   trail = trail.filter(p => t-p.t < 450);
   trail.push({t, x:h[8].x, y:h[8].y});
   const dx = h[8].x-trail[0].x, dy = h[8].y-trail[0].y;
   if (t-lastSwipe > 900 && Math.abs(dx) > W*.2 && Math.abs(dx) > Math.abs(dy)*1.5) {
     lastSwipe = t; trail = [];
-    playVideo(list[(list.indexOf(videoId) + (dx<0 ? 1 : -1) + list.length) % list.length]);
+    const a = apps[w.type], len = a.list.length;
+    if (len) a.i = (a.i + (dx<0 ? 1 : -1) + len) % len;
   }
 }
-
-// YouTube 360°: phóng video kín màn hình và xoay góc nhìn theo điện thoại
-let tv360 = false, yaw0 = 0, lastLook = 0, hold = 0;
-const heading = () => { const d = toWorld(W/2,H/2); return [Math.atan2(d[0],d[1])*180/Math.PI, Math.asin(d[2])*180/Math.PI]; };
-function toggle360(){ tv360 = !tv360; hold = 0; if (tv360) yaw0 = heading()[0]; $('sph').textContent = tv360 ? 'Thoát 360°' : '360°'; }
-$('sph').onclick = toggle360;
-function look(){
-  if (performance.now()-lastLook < 80) return;
-  lastLook = performance.now();
-  const [a,p] = heading();
-  command('setSphericalProperties', [{yaw:((yaw0-a)%360+360)%360, pitch:p, roll:0, fov:100, enableOrientationSensor:false}]);
-}
 function showTV(){
-  const box = $('tv'), w = wins.find(w => w.type === 'yt');
-  $('bar').style.display = w && !$('vr').checked ? 'flex' : 'none';
-  $('bar').style.justifyContent = 'flex-end';
-  if (!w) { box.innerHTML = ''; if (tv360) toggle360(); return; }
-  const eyes = $('vr').checked ? 2 : 1;
-  if (box.children.length !== eyes) box.innerHTML = Array.from({length:eyes}, (_,i) =>
-    `<div><iframe referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; accelerometer; gyroscope" src="https://www.youtube.com/embed/${videoId}?playsinline=1&enablejsapi=1&mute=${i}"></iframe></div>`).join('');
-  const r = rect(w);
-  const edge = Array.from({length:21}, (_,i) => [i*24, 20*(1-((i-10)/10)**2)]);
-  const clip = 'polygon(' + [...edge.map(([x,y]) => `${x}px ${y}px`), ...edge.reverse().map(([x,y]) => `${x}px ${270-y}px`)].join(',') + ')';
+  const box = $('tv'), w = wins.find(isVideo), item = w && apps[w.type].list[apps[w.type].i];
+  const eyes = $('vr').checked ? 2 : 1, tk = w?.type === 'tt';
+  const key = item && (tk || dmLib) ? w.type+item.id+eyes : '';
+  if (key !== shown && !grabs[0]?.scroll) { // đang lướt thì chờ thả tay mới tải video
+    shown = key; box.innerHTML = ''; players = []; muted = false; ttPlaying = true;
+    for (let i=0; key && i<eyes; i++) {
+      const d = document.createElement('div'), v = document.createElement('div');
+      d.appendChild(v); box.appendChild(d);
+      if (tk) v.innerHTML = `<iframe src="https://www.tiktok.com/player/v1/${item.id}?autoplay=1&rel=0${i ? '&muted=1' : ''}" allow="autoplay; encrypted-media"></iframe>`;
+      else {
+        const t = document.createElement('div'); t.id = 'dmv'+i; v.appendChild(t);
+        dailymotion.createPlayer(t.id, {video:item.id}).then(pl => { players[i] = pl; if (i) pl.setMute(true); }).catch(console.error);
+      }
+    }
+  }
+  if (!w) return;
+  const r = rect(w), hide = !r || wins.some(x => x.type === 'kb');
   [...box.children].forEach((d,i) => {
     d.style.left = i*W+'px'; d.style.width = W+'px';
-    const fr = d.firstChild;
-    fr.style.visibility = r ? 'visible' : 'hidden';
-    fr.style.width = tv360 ? '1920px' : '960px'; fr.style.height = tv360 ? '1080px' : '540px';
-    fr.style.clipPath = isIOS ? 'none' : clip.replace(/[\d.]+(?=px)/g, n => n*2);
-    if (r) fr.style.transform = `translate(${r.x}px,${r.y+42*r.k}px) scale(${r.k/2})`;
-    if (wins.some(x => x.type === 'kb')) fr.style.visibility = 'hidden';
-    if (tv360) {
-      const z = Math.max(W/1920, H/1080);
-      fr.style.visibility = 'visible'; fr.style.clipPath = 'none';
-      fr.style.transform = `translate(${(W-1920*z)/2}px,${(H-1080*z)/2}px) scale(${z})`;
-    }
+    const v = d.firstChild;
+    v.style.visibility = hide ? 'hidden' : 'visible';
+    v.style.width = tk ? '325px' : '960px'; v.style.height = tk ? '578px' : '540px';
+    if (r) v.style.transform = `translate(${r.x+8*r.k}px,${r.y+50*r.k}px) scale(${r.k*(tk ? 320/325 : .5)})`;
   });
 }
 
 // Cửa sổ vẽ trên khung 300x180
-const inside = (px,py,x,y,bw) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+45;
-const tall = w => w.type === 'yt' ? 380 : w.type === 'kb' ? 268 : w.type === 'menu' ? 56 : 180;
-const wide = w => w.type === 'menu' ? 564 : w.type === 'yt' ? 480 : w.type === 'kb' ? 520 : 300;
+const inside = (px,py,x,y,bw,bh=42) => px>=x-10 && px<=x+bw+10 && py>=y-3 && py<=y+bh+3;
+const tall = w => w.type === 'dm' ? 392 : w.type === 'tt' ? 630 : w.type === 'kb' ? 268 : w.type === 'menu' ? 250 : 180;
+const wide = w => w.type === 'menu' ? 336 : w.type === 'dm' ? 540 : w.type === 'tt' ? 380 : w.type === 'kb' ? 520 : 300;
 const rect = w => {
   const p = toScreen(w.dir); if (!p) return null;
-  const k = (w.type==='yt' ? Math.min(W*.96/480, H*.96/380) : Math.min(W,H)*(w.type==='menu' || w.type==='kb' ? .6 : .75)/300)/w.d;
+  const k = (isVideo(w) ? Math.min(W*.96/wide(w), H*.96/tall(w)) : Math.min(W,H)*(w.type==='menu' || w.type==='kb' ? .6 : .75)/300)/w.d;
   return {k, x:p.x-wide(w)/2*k, y:p.y-tall(w)/2*k};
 };
 function buttons(w){
   if (w.type === 'kb') return keys(w);
-  if (w.type === 'menu') return [['Đồng hồ',8,7,92,()=>open('clock',-60)], ['Nhạc',108,7,72,()=>open('music',60)], [game ? 'Tắt game' : 'Bắn súng',188,7,104,toggleGame], ['YouTube',300,7,96,()=>open('yt')], [ENV[env],404,7,96,nextEnv], ['✕',508,7,48,()=>close(w)]];
+  // Màn hình chính: [tên, x, y, rộng, việc làm, -, cao, biểu tượng, màu]
+  if (w.type === 'menu') return [
+    ...[['🕒','Đồng hồ','#f59e0b',()=>open('clock',-60)], ['🎵','Nhạc','#db2777',()=>open('music',60)], ['▶','Dailymotion','#0066dc',()=>openVideo('dm')],
+      ['♪','TikTok','#111111',()=>openVideo('tt')], ['🎯',game ? 'Tắt game' : 'Bắn súng','#16a34a',toggleGame], ['🌄',ENV[env],'#2563eb',nextEnv]]
+      .map(([icon,name,color,fn],i) => [name,14+(i%3)*104,26+Math.floor(i/3)*108,92,fn,null,104,icon,color]),
+    ['✕',wide(w)-40,4,32,()=>close(w),null,26]];
   const items = [['✕',wide(w)-50,4,42,()=>close(w)]];
-  if (w.type === 'yt') items.push(['360°',8,4,70,toggle360], ['Tìm',86,4,80,()=>{ open('kb'); note = ''; }],
-    ['−10s',174,4,54,()=>seekBy(-10)], ['+10s',236,4,54,()=>seekBy(10)], [(player.playbackRate ?? 1)+'x',298,4,54,nextSpeed], [player.muted ? '🔇' : '🔊',360,4,54,toggleSound]);
-  if (w.type === 'yt') list.slice(page*3, page*3+3).forEach((id,i) => items.push(['',206+i*90,320,84,()=>playVideo(id),id]));
-  if (w.type === 'yt') items.push(['Phát',8,322,92,()=>command('playVideo')], ['Dừng',104,322,92,()=>command('pauseVideo')]);
+  if (isVideo(w)) items.push(['⏯',8,4,60,()=>playPause(w)], [muted ? '🔇' : '🔊',76,4,60,()=>toggleSound(w)]);
+  if (w.type === 'dm') items.push(['Tìm',144,4,80,()=>{ open('kb'); note = ''; }],
+    ...dm.list.slice(dm.top, dm.top+3).map((v,i) => ['',8+i*162,328,156,()=>{ dm.i = dm.top+i; },v.thumb,54]));
 
   if (w.type === 'music') items.push([audio.paused?'Phát':'Dừng',20,120,125,toggle], ['Bài tiếp',155,120,125,next]);
   return items;
 }
 function open(type, offset=0){
   const old = wins.find(w => w.type === type); if (old) close(old);
-  wins.push({type, d:1, dir:toWorld(W/2 + offset*W/300, H/2)});
+  wins.push({type, born:performance.now(), d:1, dir:toWorld(W/2 + offset*W/300, H/2)});
 }
 function close(w){ const i = wins.indexOf(w); if (i>=0) wins.splice(i,1); if (w.type==='music') audio.pause(); }
 function toggle(){ if (!tracks.length) return; audio.paused ? audio.play().catch(()=>{}) : audio.pause(); }
@@ -307,28 +318,18 @@ function drawEnv(){
 }
 
 // Độ cong: hai mép cao hơn phần giữa, tạo cảm giác màn hình ôm về phía mắt
-const CURVE = .16, buf = document.createElement('canvas');
+const CURVE = .16, bend = w => isVideo(w) ? 0 : CURVE, buf = document.createElement('canvas'), frost = document.createElement('canvas');
 function flat(w,r,px,py){ // điểm trên màn hình -> toạ độ trong cửa sổ phẳng
   const x = (px-r.x)/r.k, u = x/wide(w)*2-1;
-  return [x, tall(w)/2 + ((py-r.y)/r.k - tall(w)/2)/(1+CURVE*u*u)];
+  return [x, tall(w)/2 + ((py-r.y)/r.k - tall(w)/2)/(1+bend(w)*u*u)];
 }
-// Bàn phím ảo và tìm kiếm (YouTube Data API)
+// Bàn phím ảo và tìm kiếm
 let query = '', note = '';
-try { $('key').value = localStorage.getItem('ytkey') || ''; } catch {}
-$('key').onchange = () => { try { localStorage.setItem('ytkey', $('key').value.trim()); } catch {} };
 async function search(kb){
-  const key = $('key').value.trim();
-  if (!key) { note = 'Chưa có khoá API (nhập ở màn hình đầu)'; return; }
   if (!query.trim()) return;
   note = 'Đang tìm…';
-  try {
-    const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams({part:'id', type:'video', videoEmbeddable:'true', maxResults:9, q:query, key}));
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || res.status);
-    const ids = data.items.map(i => i.id.videoId);
-    if (!ids.length) { note = 'Không thấy video nào'; return; }
-    list = ids; note = ''; playVideo(ids[0]); close(kb);
-  } catch (e) { note = 'Lỗi: ' + String(e.message).slice(0,36); }
+  try { await loadDM({search:query}); note = ''; close(kb); }
+  catch (e) { note = 'Lỗi: ' + String(e.message).slice(0,36); }
 }
 function keys(w){
   const out = [];
@@ -365,11 +366,26 @@ function drawWin(w){
   if (bw0 < 2 || bh0 < 2) return;
   buf.width = bw0; buf.height = bh0;
   const g = buf.getContext('2d'); g.save(); g.scale(r.k,r.k);
-  g.fillStyle = 'rgba(16,28,44,.85)'; g.beginPath(); g.roundRect(0,0,wide(w),tall(w),18); g.fill();
+  frost.width = 32; frost.height = 20;
+  frost.getContext('2d').drawImage(eye, r.x, r.y, bw0, bh0, 0, 0, 32, 20);
+  g.beginPath(); g.roundRect(1,1,wide(w)-2,tall(w)-2,28);
+  g.save(); g.clip(); g.drawImage(frost, 0, 0, wide(w), tall(w)); g.fillStyle = 'rgba(28,32,42,.52)'; g.fill(); g.restore();
+  const rim = g.createLinearGradient(0,0,0,tall(w)); rim.addColorStop(0,'rgba(255,255,255,.7)'); rim.addColorStop(1,'rgba(255,255,255,.15)');
+  g.strokeStyle = rim; g.lineWidth = 2; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.roundRect(wide(w)/2-50, tall(w)-6, 100, 4, 2); g.fill(); // thanh nắm
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
   g.font = '20px system-ui';
   if (w.type === 'kb') g.fillText(note || (query.slice(-40) + '|'), 260, 32);
-  else if (w.type !== 'menu' && w.type !== 'yt') g.fillText({clock:'Đồng hồ', music:'Âm nhạc', yt:'YouTube'}[w.type], wide(w)/2, 28);
+  else if (w.type === 'clock' || w.type === 'music') g.fillText({clock:'Đồng hồ', music:'Âm nhạc'}[w.type], wide(w)/2, 28);
+  if (isVideo(w)) { // thanh lướt bên phải
+    const a = apps[w.type], n = a.list.length, x = wide(w)-40, h = tall(w)-66;
+    const pos = n < 2 ? 0 : w.type === 'tt' ? a.i/(n-1) : a.top/Math.max(1, Math.floor((n-1)/3)*3);
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.roundRect(x,50,32,h,16); g.fill();
+    g.fillStyle = grabs[0]?.scroll ? '#fff' : 'rgba(255,255,255,.65)'; g.beginPath(); g.roundRect(x+3,53+pos*(h-66),26,60,13); g.fill();
+    g.fillStyle = '#fff';
+    if (w.type === 'dm' && !dmLib) g.fillText('Cần Player ID đúng (màn hình đầu)', 248, 180);
+    else if (w.type === 'dm' && !n) g.fillText('Chưa tải được video', 248, 180);
+  }
   if (w.type === 'clock') {
     g.font = '52px system-ui'; g.fillText(new Date().toLocaleTimeString('vi-VN'), 150, 95);
     g.font = '18px system-ui'; g.fillText(new Date().toLocaleDateString('vi-VN'), 150, 145);
@@ -377,30 +393,41 @@ function drawWin(w){
   if (w.type === 'music') g.fillText((tracks[track]?.name || 'Chưa chọn bài').slice(0,28), 150, 80);
   g.font = '20px system-ui';
   const lit = w.type === 'kb' && cursor ? keyAt(w, cursor.x, cursor.y, grabs[0]?.w === w ? grabs[0].key : null)?.[0] : null;
-  for (const [t,x,y,bw,,id] of buttons(w)) {
-    const over = w.type === 'kb' ? t === lit : cursor && inside(...flat(w,r,cursor.x,cursor.y), x, y, bw);
-    g.fillStyle = over ? '#fff' : '#7ee0d2'; g.beginPath(); g.roundRect(x,y,bw,42,10); g.fill();
-    g.fillStyle = '#06231f'; g.fillText(t, x+bw/2, y+21);
+  for (const [t,x,y,bw,,id,bh=42,icon,color] of buttons(w)) {
+    const over = w.type === 'kb' ? t === lit : cursor && inside(...flat(w,r,cursor.x,cursor.y), x, y, bw, bh);
+    g.font = '500 20px system-ui';
+    if (icon) {
+      if (over) { g.fillStyle = 'rgba(255,255,255,.22)'; g.beginPath(); g.roundRect(x,y,bw,bh,24); g.fill(); }
+      g.fillStyle = color; g.beginPath(); g.arc(x+bw/2, y+38, over ? 36 : 31, 0, 7); g.fill();
+      g.fillStyle = '#fff'; g.font = '30px system-ui'; g.fillText(icon, x+bw/2, y+40);
+      g.font = '600 16px system-ui'; g.fillText(t, x+bw/2, y+89);
+      continue;
+    }
+    const pad = over ? 2 : 0; // nút đang trỏ vào sáng và nở nhẹ
+    g.fillStyle = over ? '#fff' : 'rgba(255,255,255,.18)'; g.beginPath(); g.roundRect(x-pad,y-pad,bw+pad*2,bh+pad*2,bh/2+pad); g.fill();
+    g.fillStyle = over ? '#111' : '#fff'; g.fillText(t, x+bw/2, y+bh/2);
     if (id && thumb(id).naturalWidth) g.drawImage(thumb(id), x+2, y+2, bw-4, 50);
-    if (id && (over || id === videoId)) { g.strokeStyle = over ? '#fff' : '#ff3030'; g.lineWidth = 4; g.strokeRect(x, y, bw, 54); }
+    if (id && (over || id === dm.list[dm.i]?.thumb)) { g.strokeStyle = over ? '#fff' : '#ff3030'; g.lineWidth = 4; g.strokeRect(x, y, bw, 54); }
   }
   g.restore();
   const out2 = eye.getContext('2d'), n = 40, sw = bw0/n;
+  out2.globalAlpha = Math.min(1, (performance.now()-w.born)/220); // hiện dần khi mở
   for (let i=0;i<n;i++){
-    const u = (i+.5)/n*2-1, h = bh0*(1+CURVE*u*u);
+    const u = (i+.5)/n*2-1, h = bh0*(1+bend(w)*u*u);
     const x0 = Math.round(r.x+i*sw), x1 = Math.round(r.x+(i+1)*sw);
     out2.drawImage(buf, i*sw, 0, sw, bh0, x0, r.y-(h-bh0)/2, x1-x0, h);
   }
+  out2.globalAlpha = 1;
 }
 
 function release(i){
   const gr = grabs[i]; grabs[i] = null;
-  if (!gr || !gr.w || gr.w.type === 'kb' || gr.moved || performance.now()-gr.t > 900) return;
+  if (!gr || !gr.w || gr.w.type === 'kb' || gr.scroll || gr.moved || performance.now()-gr.t > 900) return;
   const r = rect(gr.w); if (!r) return;
   const [x,y] = flat(gr.w, r, gr.x, gr.y);
-  const hit = buttons(gr.w).find(([,bx,by,bw]) => inside(x,y,bx,by,bw));
+  const hit = buttons(gr.w).find(([,bx,by,bw,,,bh]) => inside(x,y,bx,by,bw,bh));
   if (hit) hit[4]();
-  else if (gr.w.type === 'yt' && y > 50 && y < 312) playPause(); // chụm thẳng vào video
+  else if (isVideo(gr.w) && x < wide(gr.w)-50 && y > 50 && y < (gr.w.type === 'dm' ? 320 : 620)) playPause(gr.w); // chụm thẳng vào video
 }
 // Khoảng cách hai đầu ngón so với chiều dài lòng bàn tay: nhỏ hơn = phải sát nhau hơn
 const PINCH_ON = .22, PINCH_OFF = .32;
@@ -413,10 +440,16 @@ function hand(i,h){
     const w = [...wins].sort((a,b)=>b.d-a.d).reverse().find(w => { const r = rect(w); return r && x>r.x && x<r.x+wide(w)*r.k && y>r.y && y<r.y+tall(w)*r.k; });
     const p = w && toScreen(w.dir);
     grabs[i] = {w, t, x, y, palm, d:w?.d, ox:w ? p.x-x : 0, oy:w ? p.y-y : 0, moved:false};
+    if (w && isVideo(w)) { const [fx,fy] = flat(w,rect(w),x,y); grabs[i].scroll = fx > wide(w)-52 && fy > 48; grabs[i].last = y; }
   }
   pinched[i] = now;
   if (!now) return release(i);
   const gr = grabs[i]; if (!gr) return;
+  if (gr.scroll) { // giữ thanh bên rồi kéo: xuống là video tiếp theo
+    const r = rect(gr.w), n = r ? (y-gr.last)/(r.k*45) : 0;
+    if (Math.abs(n) >= 1) { step(gr.w, Math.sign(n)); gr.last = y; }
+    return;
+  }
   if (Math.hypot(x-gr.x, y-gr.y) > Math.min(W,H)*.12 || Math.abs(palm/gr.palm-1) > .3) gr.moved = true;
   if (gr.w) {
     if (gr.moved && !gr.done) {
@@ -431,9 +464,14 @@ function hand(i,h){
   }
 }
 
+try { $('dmid').value = localStorage.getItem('dmid') || ''; $('tts').value = localStorage.getItem('tts') || ''; } catch {}
+
 $('go').onclick = async () => {
   const say = t => $('msg').textContent = t;
   $('go').disabled = true;
+  try { localStorage.setItem('dmid', $('dmid').value.trim()); localStorage.setItem('tts', $('tts').value); } catch {}
+  const ids = [...$('tts').value.matchAll(/(?:video\/|player\/v1\/|^|\s)(\d{15,20})/g)].map(m => m[1]);
+  if (ids.length) tt.list = ids.map(id => ({id}));
   if ($('pic').files[0]) { const im = new Image(); im.onload = () => photo = im; im.src = URL.createObjectURL($('pic').files[0]); }
   tracks = [...$('files').files];
   if (tracks.length) { audio.src = URL.createObjectURL(tracks[0]); audio.play().then(()=>audio.pause()).catch(()=>{}); }
@@ -500,12 +538,7 @@ function loop(){
   if (env) drawEnv();
   [...wins].sort((a,b)=>b.d-a.d).forEach(drawWin);
   const shooting = playGame(pts[0]);
-  if (shooting) { pinched[0] = false; grabs[0] = null; } else if (tv360) {
-    look();
-    const p = pts[0], on = p && Math.hypot(p[4].x-p[8].x, p[4].y-p[8].y) < (pinched[0] ? PINCH_OFF : PINCH_ON)*Math.hypot(p[0].x-p[9].x, p[0].y-p[9].y);
-    pinched[0] = !!on; grabs[0] = null;
-    if (!on) hold = 0; else if (!hold) hold = performance.now(); else if (performance.now()-hold > 2000) toggle360();
-  } else hand(0,pts[0]);
+  if (shooting) { pinched[0] = false; grabs[0] = null; } else hand(0,pts[0]);
   swipe(pts[0]);
   if (cursor && !shooting) { g.fillStyle = pinched[0] ? '#ff3030' : '#fff'; g.beginPath(); g.arc(cursor.x, cursor.y, pinched[0]?6:11, 0, 7); g.fill(); }
 
@@ -517,7 +550,7 @@ function loop(){
   });
 
   const dot = $('dot'); // con trỏ nổi trên video
-  dot.style.display = cursor && !game && wins.some(w => w.type==='yt') ? 'block' : 'none';
+  dot.style.display = cursor && !game && wins.some(isVideo) ? 'block' : 'none';
   if (cursor) { dot.style.left = cursor.x+'px'; dot.style.top = cursor.y+'px'; dot.style.background = pinched[0] ? '#ff3030' : '#fff'; }
   out.drawImage(eye, 0, 0);
   if (vr) out.drawImage(eye, W, 0);
