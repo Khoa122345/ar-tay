@@ -2172,8 +2172,15 @@ void main(){
 
       var OFFICE_FS = ROOM_FS.slice(0, ROOM_FS.indexOf('void scene')) + `
 uniform sampler2D P;uniform float hasP;
+const vec3 FC=vec3(-.62,-.261,1.05);
+const mat3 FR=mat3(.883,0.,.469,-.121,.966,.229,-.453,-.259,.853);
+void F(vec3 o,vec3 d){
+ float t=hit;
+ B((o-FC)*FR,d*FR,vec3(0.),vec3(.12,.156,.011),.004,12.);
+ if(hit<t)nor=FR*nor;
+}
 void scene(vec3 o,vec3 d){
- B(o,d,vec3(-.62,-.295,1.04),vec3(.15,.12,.012),.004,12.);
+ F(o,d);
  B(o,d,vec3(0.,-.44,1.05),vec3(.78,.025,.37),.012,1.);
  for(int i=0;i<2;i++){float s=float(i)*2.-1.;
   B(o,d,vec3(s*.72,-.81,.75),vec3(.022,.34,.022),.01,2.);
@@ -2264,7 +2271,20 @@ void main(){
  else if(m<8.5)al=vec3(.1,.65,.32);
  else if(m<9.5)al=vec3(.9,.89,.85)*(N.y>.5?1.-.4*step(.65,fract(p.z*55.))*step(.4,n(p.xz*vec2(130.,55.))):.72+.28*step(.3,fract(p.y*240.)));
  else if(m<10.5)al=vec3(.07,.24,.06)*(.4+1.5*n(p.xy*25.+p.z*19.));
- else if(m>11.5){al=vec3(.78,.6,.28);if(N.z<-.5){vec2 c=vec2((p.x+.62)/.256,(-.295-p.y)/.196);if(abs(c.x)<.5&&abs(c.y)<.5){if(hasP>.5){gl_FragColor=texture2D(P,c+.5);return;}al=vec3(.88,.85,.79);}}}
+ else if(m>11.5){
+  vec3 l=(p-FC)*FR;
+  vec2 g=vec2(.12,.156)-abs(l.xy);
+  float e=min(g.x,g.y);
+  vec2 w=g.x<g.y?l.xy:l.yx;
+  al=vec3(.8,.53,.25)*(.72+.35*n(vec2(w.x*600.,w.y*9.))+.15*n(vec2(w.x*180.,w.y*3.)));
+  if(e>.018&&e<.023)al*=.3;
+  if(e>.027)al*=1.2;
+  if(abs(g.x-g.y)<.001)al*=.7;
+  if((N*FR).z<-.5&&e>.03){
+   if(hasP>.5){gl_FragColor=texture2D(P,vec2(l.x/.18,-l.y/.252)+.5);return;}
+   al=vec3(.88,.85,.79);
+  }
+ }
  else al=vec3(.33,.18,.09)*(.8+.4*fb(vec2(p.x*40.,p.y*2.)));
  vec3 L=normalize(vec3(.35,.75,.3));
  float dif=max(dot(N,L),0.);
@@ -2313,7 +2333,7 @@ void main(){
         var hit = function (cx, cy, z, hw, hh) {
           return Math.abs(dx * z / dz - cx) < hw && Math.abs(dy * z / dz - cy) < hh;
         };
-        if (envIndex === 2 && frameOn && !screens.photo.on && document.getElementById('photo-img').naturalWidth && hit(-0.62, -0.295, 1.03, 0.19, 0.16)) return 'photo';
+        if (envIndex === 2 && frameOn && !screens.photo.on && document.getElementById('photo-img').naturalWidth && hit(-0.62, -0.261, 1.05, 0.14, 0.17)) return 'photo';
         if (!screenOff && !screens.video.on && mp4Video.videoWidth && (envIndex === 1 ? hit(0, 0.67, 3.08, 1.23, 0.71) : hit(0, -0.02, 1.28, 0.5, 0.29))) return 'video';
         return null;
       }
@@ -2371,10 +2391,10 @@ void main(){
           if (frameSrc !== img.src) {
             // Cắt ảnh vừa đầy khung
             var fc = document.createElement('canvas');
-            fc.width = 512; fc.height = 392;
-            var k = Math.max(512 / img.naturalWidth, 392 / img.naturalHeight);
+            fc.width = 368; fc.height = 512;
+            var k = Math.max(368 / img.naturalWidth, 512 / img.naturalHeight);
             var iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-            fc.getContext('2d').drawImage(img, (512 - iw) / 2, (392 - ih) / 2, iw, ih);
+            fc.getContext('2d').drawImage(img, (368 - iw) / 2, (512 - ih) / 2, iw, ih);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, fc);
             frameSrc = img.src;
           }
