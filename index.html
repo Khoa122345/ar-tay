@@ -179,8 +179,8 @@
     .ar-menu-bar {
       display: none;
       align-items: center;
-      gap: 7px;
-      padding: 12px 18px;
+      gap: 5px;
+      padding: 12px 14px;
       border-radius: 999px;
       background: linear-gradient(180deg, rgba(28, 32, 42, 0.72), rgba(16, 20, 30, 0.78));
       backdrop-filter: blur(18px) saturate(140%);
@@ -206,7 +206,7 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 8px 11px;
+      padding: 8px 9px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.2);
       background: rgba(255, 255, 255, 0.12);
@@ -223,9 +223,11 @@
     .ar-menu-bar .menu-btn:nth-child(3) { transform: rotateY(7deg) translateZ(5px); }
     .ar-menu-bar .menu-btn:nth-child(4) { transform: rotateY(0deg) translateZ(0px); }
     .ar-menu-bar .menu-btn:nth-child(5) { transform: rotateY(0deg) translateZ(0px); }
-    .ar-menu-bar .menu-btn:nth-child(6) { transform: rotateY(-7deg) translateZ(5px); }
-    .ar-menu-bar .menu-btn:nth-child(7) { transform: rotateY(-14deg) translateZ(14px); }
-    .ar-menu-bar .menu-btn:nth-child(8) { transform: rotateY(-22deg) translateZ(26px); }
+    .ar-menu-bar .menu-btn:nth-child(6) { transform: rotateY(0deg) translateZ(0px); }
+    .ar-menu-bar .menu-btn:nth-child(7) { transform: rotateY(0deg) translateZ(0px); }
+    .ar-menu-bar .menu-btn:nth-child(8) { transform: rotateY(-7deg) translateZ(5px); }
+    .ar-menu-bar .menu-btn:nth-child(9) { transform: rotateY(-14deg) translateZ(14px); }
+    .ar-menu-bar .menu-btn:nth-child(10) { transform: rotateY(-22deg) translateZ(26px); }
 
     .menu-btn:active,
     .menu-btn.air-hover {
@@ -233,6 +235,9 @@
       color: #0f172a;
       border-color: #fff;
     }
+
+    .menu-btn.torch-on { background: #facc15; color: #0f172a; border-color: #fde047; }
+    .menu-btn.torch-on.air-hover { background: #fef08a; }
 
     .menu-btn.close-btn {
       background: rgba(239, 68, 68, 0.32);
@@ -883,6 +888,7 @@
             <button class="menu-btn" data-action="cal">📅 Lịch</button>
             <button class="menu-btn" data-action="kb">⌨️ Bàn phím</button>
             <button class="menu-btn" data-action="env">🌐 360°</button>
+            <button class="menu-btn" data-action="torch">🔦 Đèn pin</button>
             <button class="menu-btn close-btn" data-action="close-menu">✕</button>
           </div>
 
@@ -1949,6 +1955,7 @@
         if (menuBtn) {
           var act = menuBtn.getAttribute('data-action');
           if (act === 'close-menu') closeMenu();
+          else if (act === 'torch') toggleTorch();
           else if (act === 'env') loadEnv((envIndex + 1) % ENV_LIST.length);
           else openWidget(act);
           return;
@@ -2215,6 +2222,54 @@
         }
       }
 
+      // ================= ĐÈN PIN (đèn flash camera sau) =================
+      var torchWanted = false, torchOn = false;
+
+      function paintTorch() {
+        var btn = menuBar.querySelector('[data-action="torch"]');
+        if (btn) btn.classList.toggle('torch-on', torchOn);
+        syncRightEye();
+      }
+
+      async function applyTorch() {
+        torchOn = false;
+        var track = currentStream && currentStream.getVideoTracks()[0];
+        if (torchWanted) {
+          if (!track) setStatus('Camera chưa mở nên chưa bật được đèn pin');
+          else if (state.useFrontCamera) setStatus('Đèn pin chỉ dùng với camera sau — bấm nút "Trước" để đổi');
+          else {
+            try {
+              var caps = track.getCapabilities ? track.getCapabilities() : {};
+              if (!caps.torch && track.getCapabilities) {
+                // Một số máy Android báo khả năng đèn chậm sau khi mở camera
+                await new Promise(function (r) { setTimeout(r, 600); });
+                caps = track.getCapabilities();
+              }
+              if (!caps.torch) setStatus('Máy hoặc trình duyệt này không cho web bật đèn pin');
+              else {
+                await track.applyConstraints({ advanced: [{ torch: true }] });
+                torchOn = true;
+                setStatus('Đã bật đèn pin');
+              }
+            } catch (err) {
+              setStatus('Không bật được đèn pin: ' + err.message);
+            }
+          }
+        }
+        paintTorch();
+      }
+
+      async function toggleTorch() {
+        torchWanted = !torchOn;
+        if (torchWanted) return applyTorch();
+        try {
+          await currentStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: false }] });
+        } catch (err) {}
+        torchOn = false;
+        setStatus('Đã tắt đèn pin');
+        paintTorch();
+      }
+
       async function startCamera() {
         stopStream();
         setStatus('Đang mở camera...');
@@ -2230,6 +2285,7 @@
           videoEl.srcObject = stream;
           await videoEl.play();
           setStatus('Camera đã sẵn sàng — Hand Tracking đang chạy');
+          applyTorch();
           return true;
         } catch (err) {
           setStatus('Lỗi camera: ' + err.message);
@@ -2254,8 +2310,10 @@
         handIdle = idle;
         handBtn.textContent = idle ? 'Tay: chờ' : 'Tay: bật';
       }
-      var PINCH_ON_RATIO = 0.16;
-      var PINCH_OFF_RATIO = 0.25;
+      var PINCH_ON_RATIO = 0.22;   // khép gần hơn mức này mới tính là ấn
+      var PINCH_OFF_RATIO = 0.27;  // hở quá mức này thì chắc chắn nhả
+      var PINCH_OPEN_STEP = 0.08;  // hé thêm chừng này là nhả (nhỏ hơn = nhạy hơn)
+      var PINCH_FLOOR = 0.18;      // dưới mức này vẫn coi là đang chạm
       var KB_DWELL_MS = 450;
       var EMPTY_HOLD_MS = 900;
       var GRAB_HOLD_MS = 260;
@@ -2321,6 +2379,36 @@
         return best;
       }
 
+      // ===== CHỐNG RUNG TAY (One Euro Filter) =====
+      // Tay đứng yên: lọc mạnh. Tay di chuyển nhanh: lọc nhẹ để không bị trễ.
+      var HAND_MIN_CUTOFF = 0.8;  // nhỏ hơn = êm hơn khi đứng yên
+      var HAND_BETA = 12;         // lớn hơn = bám nhanh hơn khi di chuyển
+      var CURSOR_DEAD_PX = 3;     // bỏ qua dao động nhỏ hơn mức này
+      var euro = null, euroTime = 0;
+      function euroAlpha(cutoff, dt) { return 1 / (1 + 1 / (2 * Math.PI * cutoff * dt)); }
+      function smoothLandmarks(raw, now) {
+        var dt = (now - euroTime) / 1000;
+        euroTime = now;
+        if (!euro || dt > 0.5 || dt <= 0) {
+          euro = raw.map(function (p) { return { x: p.x, y: p.y, z: p.z, rx: p.x, ry: p.y, dx: 0, dy: 0 }; });
+          return euro;
+        }
+        var ad = euroAlpha(1, dt);
+        raw.forEach(function (p, i) {
+          var q = euro[i];
+          q.dx += ((p.x - q.rx) / dt - q.dx) * ad;
+          q.dy += ((p.y - q.ry) / dt - q.dy) * ad;
+          q.rx = p.x; q.ry = p.y;
+          var a = euroAlpha(HAND_MIN_CUTOFF + HAND_BETA * Math.hypot(q.dx, q.dy), dt);
+          q.x += (p.x - q.x) * a;
+          q.y += (p.y - q.y) * a;
+          q.z = p.z;
+        });
+        return euro;
+      }
+      // Hệ số "vùng chết": rung nhỏ thì đứng yên, vượt ngưỡng thì đi theo mượt
+      function deadZone(d, r) { return d > r ? (d - r) / d : 0; }
+
       function onHandResults(results) {
         handBusy = false;
         var now = performance.now();
@@ -2347,6 +2435,8 @@
 
         setHandIdle(false);
         hand.lastSeen = now;
+        var raw = lm;
+        lm = smoothLandmarks(lm, now);
         hand.lm = lm;
         var thumb = lm[4];
         var index = lm[8];
@@ -2355,15 +2445,15 @@
 
         var pMid = mapLandmarkToScreen((thumb.x + index.x) / 2, (thumb.y + index.y) / 2);
         var dist = Math.hypot(pMid.x - hand.smoothX, pMid.y - hand.smoothY);
-        var alpha = Math.min(0.95, Math.max(0.55, dist / 40));
+        var follow = deadZone(dist, CURSOR_DEAD_PX);
 
         if (!hand.visible) {
           hand.smoothX = pMid.x;
           hand.smoothY = pMid.y;
           hand.visible = true;
         } else {
-          hand.smoothX += (pMid.x - hand.smoothX) * alpha;
-          hand.smoothY += (pMid.y - hand.smoothY) * alpha;
+          hand.smoothX += (pMid.x - hand.smoothX) * follow;
+          hand.smoothY += (pMid.y - hand.smoothY) * follow;
         }
         hand.cursorX = hand.smoothX;
         hand.cursorY = hand.smoothY;
@@ -2371,9 +2461,25 @@
         var palmSize = Math.hypot(wrist.x - midMcp.x, wrist.y - midMcp.y);
         hand.smoothSize += (palmSize - hand.smoothSize) * 0.25;
 
-        var pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
-        var ratio = palmSize > 0.001 ? pinchDist / palmSize : 1;
-        var nextPinch = ratio < (hand.isPinching ? PINCH_OFF_RATIO : PINCH_ON_RATIO);
+        // Đo khoảng hở bằng điểm chưa lọc (nhả là nhận ngay) và theo pixel (hở ngang hay dọc đều như nhau)
+        var vw = videoEl.videoWidth || 1280, vh = videoEl.videoHeight || 720;
+        var px = function (a, b) { return Math.hypot((a.x - b.x) * vw, (a.y - b.y) * vh); };
+        var palmPx = px(raw[0], raw[9]);
+        var ratio = palmPx > 1 ? px(raw[4], raw[8]) / palmPx : 1;
+        var nextPinch;
+        if (!hand.isPinching) {
+          // Vừa nhả xong thì phải khép lại thêm mới tính là ấn mới (tránh bấm đúp)
+          hand.openPeak = Math.max(hand.openPeak || 0, ratio);
+          nextPinch = ratio < PINCH_ON_RATIO && hand.openPeak - ratio > 0.05;
+          if (nextPinch) { hand.pinchMin = ratio; hand.openFrames = 0; hand.openPeak = 0; }
+        } else {
+          // Nhả ngay khi ngón hé thêm một chút so với lúc khép chặt nhất
+          hand.pinchMin = Math.min(hand.pinchMin, ratio);
+          var releaseAt = Math.min(PINCH_OFF_RATIO, Math.max(PINCH_FLOOR, hand.pinchMin + PINCH_OPEN_STEP));
+          hand.openFrames = ratio > releaseAt ? hand.openFrames + 1 : 0;
+          nextPinch = hand.openFrames < (hand.isGrabbing ? 2 : 1); // đang kéo thì chờ 2 khung
+          if (!nextPinch) hand.openPeak = ratio;
+        }
 
         var elAt = document.elementFromPoint(hand.cursorX, hand.cursorY);
         var btnEl = elAt ? elAt.closest(BTN_SEL) : null;
@@ -2648,8 +2754,8 @@
 
         var cursorScale = Math.min(0.95, Math.max(0.32, hand.smoothSize * 5.2));
         if (!cursorLeft.classList.contains('visible')) { curX = hand.cursorX; curY = hand.cursorY; }
-        curX += (hand.cursorX - curX) * 0.7;
-        curY += (hand.cursorY - curY) * 0.7;
+        curX += (hand.cursorX - curX) * 0.5;
+        curY += (hand.cursorY - curY) * 0.5;
         setCursorPos(cursorLeft, curX, curY, cursorScale, hand.visible, hand.isPinching, !!hand.showHolding);
         setCursorPos(cursorRight, curX, curY, cursorScale, state.vrMode && hand.visible, hand.isPinching, !!hand.showHolding);
 
@@ -2877,8 +2983,9 @@
         if (hand.visible && hand.lm) {
           pts = hand.lm.map(function (p, i) {
             var to = mapLandmarkToScreen(p.x, p.y), from = shown && shown[i] || to;
-            var x = from.x + (to.x - from.x) * 0.75, y = from.y + (to.y - from.y) * 0.75;
-            moving = Math.max(moving, Math.abs(to.x - x) + Math.abs(to.y - y));
+            var k = 0.6 * deadZone(Math.hypot(to.x - from.x, to.y - from.y), 1.5);
+            var x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k;
+            moving = Math.max(moving, Math.abs(x - from.x) + Math.abs(y - from.y));
             return { x: x, y: y };
           });
         }
