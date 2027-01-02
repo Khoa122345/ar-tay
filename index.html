@@ -871,6 +871,26 @@
     .sp-side{position:absolute;top:18%;bottom:18%;width:64px;z-index:8;pointer-events:none;}
     .sp-icon{position:absolute;left:0;width:64px;text-align:center;line-height:1;display:none;}
     #widget-music .music-list{max-height:40px;}
+    .video-lib{display:none;}
+    .video-widget.listing .video-lib{display:block;}
+    .ar-widget.video-widget.listing{background:#0e121c;}
+    .video-widget.listing .video-frame,.video-widget.listing .music-track,
+    .video-widget.listing .music-progress-wrap,.video-widget.listing .music-times{display:none;}
+    #video-list{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:46px;gap:8px;min-height:154px;align-content:start;}
+    #video-list .music-item{display:block;line-height:32px;font-size:13px;border:1px solid rgba(255,255,255,.18);}
+    #video-list .music-item.air-hover{background:#fff;color:#0f172a;}
+    .video-pager{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font-size:13px;}
+    .video-pager .video-btn{padding:9px 18px;}
+    .ytscr{position:absolute;left:0;top:0;width:640px;height:360px;z-index:3;transform-origin:0 0;visibility:hidden;pointer-events:none;background:#000;}
+    .ytscr iframe{width:640px;height:360px;border:0;pointer-events:none;}
+    .yt-add{display:flex;gap:8px;width:min(90vw,420px);flex-shrink:0;margin-bottom:8px;}
+    #yt-url{flex:1;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid #64748b;background:#0f172a;color:#fff;font-size:14px;user-select:text;-webkit-user-select:text;}
+    .ar-widget.yt-widget{width:420px;max-width:92vw;background:#0e121c;}
+    #yt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;min-height:190px;align-content:start;}
+    .video-btn.yt-item{border-radius:10px;padding:4px;font-size:10px;line-height:1.2;overflow:hidden;}
+    .yt-item img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;pointer-events:none;}
+    .yt-item span{display:block;height:24px;overflow:hidden;pointer-events:none;}
+    .yt-item.on{border-color:#38bdf8;}
   </style>
 </head>
 <body>
@@ -884,6 +904,7 @@
             <button class="menu-btn" data-action="clock">🕒 Đồng hồ</button>
             <button class="menu-btn" data-action="music">🎵 Nhạc</button>
             <button class="menu-btn" data-action="video">🎬 Video</button><button class="menu-btn" data-action="photo">🖼 Ảnh</button>
+            <button class="menu-btn" data-action="yt">▶️ YouTube</button>
             <button class="menu-btn" data-action="calc">🧮 Máy tính</button>
             <button class="menu-btn" data-action="cal">📅 Lịch</button>
             <button class="menu-btn" data-action="kb">⌨️ Bàn phím</button>
@@ -960,7 +981,14 @@
               <div class="video-frame">
                 <video id="mp4-video" playsinline webkit-playsinline></video>
               </div>
-              <div id="video-list" class="lib-scroll"></div>
+              <div class="video-lib">
+                <div id="video-list"></div>
+                <div class="video-pager">
+                  <button class="video-btn" data-vpage="-1">◀ Trước</button>
+                  <span id="video-page">1 / 1</span>
+                  <button class="video-btn" data-vpage="1">Sau ▶</button>
+                </div>
+              </div>
               <div id="video-track" class="music-track">Chưa chọn video MP4</div>
               <div class="music-progress-wrap">
                 <div id="video-progress-bar" class="music-progress-bar"></div>
@@ -970,12 +998,34 @@
                 <span id="video-dur">0:00</span>
               </div>
               <div class="video-controls">
+                <button class="video-btn" data-video="list">📃 Danh sách</button>
                 <button class="video-btn" data-video="pick">📂 Chọn MP4</button>
                 <button class="video-btn" data-video="back">⏪ -10s</button>
                 <button id="video-play-btn" class="video-btn primary" data-video="toggle">▶</button>
                 <button class="video-btn" data-video="fwd">⏩ +10s</button>
                 <button id="video-speed-btn" class="video-btn" data-video="speed">1x</button>
                 <button id="video-zoom-btn" class="video-btn" data-video="zoom">⛶ Màn cong</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="widget-yt" class="ar-widget yt-widget multi-tab">
+            <div class="widget-header">
+              <span>▶️ Chọn tập</span>
+              <button class="widget-close" data-close="yt">✕</button>
+            </div>
+            <div class="widget-body">
+              <div id="yt-grid"></div>
+              <div class="video-controls">
+                <button class="video-btn" data-yt="prevpage">◀ Trang</button>
+                <span id="yt-page">1 / 1</span>
+                <button class="video-btn" data-yt="nextpage">Trang ▶</button>
+              </div>
+              <div class="video-controls">
+                <button class="video-btn primary" data-yt="toggle">⏯ Phát / dừng</button>
+                <button class="video-btn" data-yt="next">⏭ Tập sau</button>
+                <button class="video-btn" data-yt="off">⏹ Tắt TV</button>
+                <button class="video-btn" data-yt="clear">🗑 Xóa danh sách</button>
               </div>
             </div>
           </div>
@@ -1111,6 +1161,11 @@
       <button type="button" class="lib-btn" onclick="document.getElementById('video-file-input').click()">🎬 Thêm video</button>
       <button type="button" class="lib-btn" onclick="document.getElementById('music-file-input').click()">🎵 Thêm nhạc</button>
     </div>
+    <div class="yt-add">
+      <input id="yt-url" type="url" placeholder="Dán link video hoặc playlist YouTube">
+      <button type="button" class="lib-btn" id="yt-add-btn">Thêm</button>
+    </div>
+    <div id="yt-info" style="font-size:12px;margin-bottom:8px;"></div>
     <div id="lib-list"></div>
     <button id="btn-start-ar">Bật AR</button>
   </div>
@@ -1162,7 +1217,8 @@
         photo: document.getElementById('widget-photo'),
         calc: document.getElementById('widget-calc'),
         cal: document.getElementById('widget-cal'),
-        kb: document.getElementById('widget-kb')
+        kb: document.getElementById('widget-kb'),
+        yt: document.getElementById('widget-yt')
       };
 
       var state = {
@@ -1217,6 +1273,7 @@
       // ================= KHO VIDEO (TỰ LƯU) =================
       var videoLib = [];
       var videoIdx = -1;
+      var VIDEO_PER_PAGE = 6, videoPage = 0;
 
       function videoStore(mode, work) {
         try {
@@ -1232,9 +1289,14 @@
       function esc(t) { return String(t).replace(/</g, '&lt;'); }
 
       function renderLibrary() {
-        document.getElementById('video-list').innerHTML = videoLib.map(function (v, i) {
+        var pages = Math.max(1, Math.ceil(videoLib.length / VIDEO_PER_PAGE));
+        videoPage = Math.min(pages - 1, Math.max(0, videoPage));
+        var from = videoPage * VIDEO_PER_PAGE;
+        document.getElementById('video-list').innerHTML = videoLib.slice(from, from + VIDEO_PER_PAGE).map(function (v, k) {
+          var i = from + k;
           return '<div class="music-item' + (i === videoIdx ? ' active' : '') + '" data-vid="' + i + '">' + (i + 1) + '. ' + esc(v.name) + '</div>';
-        }).join('');
+        }).join('') || 'Chưa có video';
+        document.getElementById('video-page').textContent = (videoPage + 1) + ' / ' + pages;
         var rows = videoLib.map(function (v, i) {
           return '<div><span>🎬 ' + esc(v.name) + '</span><button data-del="v' + i + '">✕</button></div>';
         }).concat(playlist.map(function (t, i) {
@@ -1245,6 +1307,31 @@
         }));
         document.getElementById('lib-list').innerHTML = rows.join('') || 'Kho đang trống';
         if (state.started) updateAnchorVisibility();
+      }
+
+      // Mở danh sách thì phóng bảng to và đưa ra giữa màn hình, đóng thì trả về chỗ cũ
+      var beforeList = null;
+      function setVideoList(open) {
+        var el = widgets.video;
+        if (open === el.classList.contains('listing')) return;
+        var t = getWidgetTransform('video');
+        el.classList.toggle('listing', open);
+        if (open) {
+          beforeList = { x: t.x, y: t.y, s: t.s };
+          videoPage = Math.floor(Math.max(0, videoIdx) / VIDEO_PER_PAGE);
+          renderLibrary();
+          var fit = Math.min(W * 0.92 / el.offsetWidth, H * 0.74 / el.offsetHeight);
+          t.s = fit / state.smoothScale;
+          applyWidgetTransform('video');
+          var r = el.getBoundingClientRect();
+          t.x += (W / 2 - r.left - r.width / 2) / state.smoothScale;
+          t.y += (H / 2 - r.top - r.height / 2) / state.smoothScale;
+        } else if (beforeList) {
+          t.x = beforeList.x; t.y = beforeList.y; t.s = beforeList.s;
+          beforeList = null;
+        }
+        applyWidgetTransform('video');
+        renderLibrary();
       }
 
       // ================= KHO ẢNH (TỰ LƯU) =================
@@ -1377,7 +1464,14 @@
       setTimeout(function () {
         document.getElementById('widget-video').addEventListener('click', function (e) {
           var row = e.target.closest('[data-vid]');
-          if (row) { e.stopPropagation(); playVideo(+row.getAttribute('data-vid')); }
+          if (row) {
+            e.stopPropagation();
+            setVideoList(false);
+            playVideo(+row.getAttribute('data-vid'));
+            return;
+          }
+          var pg = e.target.closest('[data-vpage]');
+          if (pg) { e.stopPropagation(); videoPage += +pg.getAttribute('data-vpage'); renderLibrary(); }
         });
         loadSavedPlaylist();
         renderLibrary();
@@ -1860,10 +1954,12 @@
         updateAnchorVisibility();
         if (name === 'video' && !mp4Video.src && videoLib.length) playVideo(0);
         placeByMenu(name);
+        if (name === 'yt') { renderYt(); fitWidget('yt'); }
         var label = name === 'clock' ? 'Đồng hồ'
           : name === 'music' ? 'Nhạc MP3'
           : name === 'video' ? 'Video MP4'
           : name === 'photo' ? 'Kho ảnh'
+          : name === 'yt' ? 'YouTube'
           : name === 'calc' ? 'Máy tính'
           : name === 'cal' ? 'Lịch'
           : 'Bàn phím cong';
@@ -1872,6 +1968,7 @@
 
       function closeWidget(name) {
         var target = name || state.activeWidget;
+        if (target === 'video') setVideoList(false);
         if (target === 'video' && screens.video.on) {
           widgets.video.classList.add('parked');
           updateAnchorVisibility();
@@ -1971,7 +2068,10 @@
         var videoBtn = e.target.closest('[data-video]');
         if (videoBtn) {
           var vAct = videoBtn.getAttribute('data-video');
-          if (vAct === 'pick') videoFileInput.click();
+          if (vAct === 'list') {
+            setVideoList(!widgets.video.classList.contains('listing'));
+          }
+          else if (vAct === 'pick') videoFileInput.click();
           else if (vAct === 'back') mp4Video.currentTime = Math.max(0, (mp4Video.currentTime || 0) - 10);
           else if (vAct === 'fwd') mp4Video.currentTime = Math.min(mp4Video.duration || 99999, (mp4Video.currentTime || 0) + 10);
           else if (vAct === 'toggle') {
@@ -2322,6 +2422,49 @@ void main(){
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       }
 
+      // Khử răng cưa: vẽ phòng vào bộ đệm nét hơn rồi làm mượt cạnh (FXAA)
+      var envScale = Math.min(1.25, window.devicePixelRatio || 1), envCap = 2;
+      var aaProg = null, aaTex = null, aaFbo = null, aaW = 0, aaH = 0;
+      if (gl) {
+        var AA_VS = 'attribute vec2 p;varying vec2 t;void main(){t=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+        var AA_FS = `
+precision mediump float;
+uniform sampler2D S;uniform vec2 px;varying vec2 t;
+float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
+vec3 C(vec2 o){return texture2D(S,t+o*px).rgb;}
+void main(){
+ vec3 m=C(vec2(0.));
+ float a=L(C(vec2(-1.,-1.))),b=L(C(vec2(1.,-1.))),c=L(C(vec2(-1.,1.))),d=L(C(vec2(1.,1.))),e=L(m);
+ float lo=min(e,min(min(a,b),min(c,d))),hi=max(e,max(max(a,b),max(c,d)));
+ if(hi-lo<max(.03,hi*.1)){gl_FragColor=vec4(m,1.);return;}
+ vec2 v=vec2((c+d)-(a+b),(a+c)-(b+d));
+ v=clamp(v/(min(abs(v.x),abs(v.y))+max((a+b+c+d)*.03,.008)),-8.,8.)*px;
+ vec3 p=.5*(texture2D(S,t-v/6.).rgb+texture2D(S,t+v/6.).rgb);
+ vec3 q=.5*p+.25*(texture2D(S,t-v*.5).rgb+texture2D(S,t+v*.5).rgb);
+ float l=L(q);
+ gl_FragColor=vec4(l<lo||l>hi?p:q,1.);
+}`;
+        var ap = gl.createProgram();
+        [[gl.VERTEX_SHADER, AA_VS], [gl.FRAGMENT_SHADER, AA_FS]].forEach(function (s) {
+          var sh = gl.createShader(s[0]);
+          gl.shaderSource(sh, s[1]);
+          gl.compileShader(sh);
+          gl.attachShader(ap, sh);
+        });
+        gl.bindAttribLocation(ap, 0, 'p');
+        gl.linkProgram(ap);
+        if (gl.getProgramParameter(ap, gl.LINK_STATUS)) {
+          aaProg = ap;
+          gl.activeTexture(gl.TEXTURE2);
+          aaTex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, aaTex);
+          [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(function (n) { gl.texParameteri(gl.TEXTURE_2D, n, gl.CLAMP_TO_EDGE); });
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          aaFbo = gl.createFramebuffer();
+          gl.activeTexture(gl.TEXTURE0);
+        }
+      }
+
       var frameOn = false, screenOff = false, photoTex = null, frameSrc = '';
       mp4Video.addEventListener('play', function () { screenOff = false; });
 
@@ -2361,15 +2504,15 @@ void main(){
 
       function drawEnv360() {
         if (!envIndex) return;
-        // Vẽ ở 75% độ phân giải cho mượt
-        var gw = Math.round(W * 0.75), gh = Math.round(H * 0.75);
+        // Độ nét tự chỉnh theo sức máy (xem countFps)
+        var gw = Math.round(W * envScale), gh = Math.round(H * envScale);
         if (glCanvas.width !== gw || glCanvas.height !== gh) {
           glCanvas.width = gw;
           glCanvas.height = gh;
           gl.viewport(0, 0, gw, gh);
         }
-        var asp = screenOff ? -1 : 0;
-        if (!screenOff && !screens.video.on && mp4Video.readyState >= 2 && mp4Video.videoWidth) {
+        var asp = screenOff || ytOn ? -1 : 0;
+        if (!ytOn && !screenOff && !screens.video.on && mp4Video.readyState >= 2 && mp4Video.videoWidth) {
           try {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, mp4Video);
             asp = mp4Video.videoWidth / mp4Video.videoHeight;
@@ -2410,15 +2553,33 @@ void main(){
         gl.uniform1f(U('yaw'), envYaw);
         gl.uniform1f(U('T'), performance.now() / 1000 % 600);
         gl.uniform1f(U('asp'), asp);
+        if (aaProg) {
+          if (aaW !== gw || aaH !== gh) {
+            aaW = gw; aaH = gh;
+            gl.activeTexture(gl.TEXTURE2);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, aaFbo);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, aaTex, 0);
+            gl.activeTexture(gl.TEXTURE0);
+          }
+          gl.bindFramebuffer(gl.FRAMEBUFFER, aaFbo);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (aaProg) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.useProgram(aaProg);
+          gl.uniform1i(gl.getUniformLocation(aaProg, 'S'), 2);
+          gl.uniform2f(gl.getUniformLocation(aaProg, 'px'), 1 / gw, 1 / gh);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
 
         [[envLeftCanvas, envLeftCtx], [envRightCanvas, envRightCtx]].forEach(function (c, i) {
           if (i && !state.vrMode) return;
-          if (c[0].width !== W || c[0].height !== H) {
-            c[0].width = W;
-            c[0].height = H;
+          if (c[0].width !== gw || c[0].height !== gh) {
+            c[0].width = gw;
+            c[0].height = gh;
           }
-          c[1].drawImage(glCanvas, 0, 0, W, H);
+          c[1].drawImage(glCanvas, 0, 0);
         });
       }
 
@@ -2921,6 +3082,12 @@ void main(){
         if (now - fpsFrom < 1000) return;
         slow = frames * 1000 / (now - fpsFrom) < (slow ? 45 : 30);
         fpsEl.textContent = Math.round(frames * 1000 / (now - fpsFrom)) + ' fps' + (workerModel ? ' • luồng riêng' : ' • kiểu cũ');
+        // Máy khỏe thì tăng độ nét, máy đuối thì giảm
+        var rate = frames * 1000 / (now - fpsFrom);
+        if (envIndex && fpsFrom) {
+          if (rate < 28 && envScale > 0.75) { envScale = Math.max(0.75, envScale - 0.25); envCap = envScale; }
+          else if (rate > 52) envScale = Math.max(envScale, Math.min(envScale + 0.25, envCap, window.devicePixelRatio || 1));
+        }
         frames = 0;
         fpsFrom = now;
       }
@@ -2938,6 +3105,7 @@ void main(){
         var camW = videoEl.videoWidth || 1280, camH = videoEl.videoHeight || 720;
         f = Math.max(W / camW, H / camH) * 1.04 * Math.max(camW, camH) / 2 / Math.tan(fovDeg() * Math.PI / 180);
         drawEnv360();
+        placeYt(now);
 
         videoEl.style.transform = 'scale(1.04) translate3d(' + (-camShakeX).toFixed(2) + 'px,' + (-camShakeY).toFixed(2) + 'px,0)';
 
@@ -3144,7 +3312,7 @@ void main(){
 
       function drawCinema() {
         var now = performance.now();
-        var dpr = Math.min(1.5, window.devicePixelRatio || 1);
+        var dpr = Math.min(2, window.devicePixelRatio || 1);
         var w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
         if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         cg.clear(cg.COLOR_BUFFER_BIT);
@@ -3218,12 +3386,15 @@ void main(){
           });
         }
         shown = pts;
+        var d = Math.min(2, window.devicePixelRatio || 1);
         var key = [!!pts, moving > 0.5 ? performance.now() : hand.lastSeen, W, H].join();
         if (key === lastDrawn) return;
         lastDrawn = key;
         handLayers.forEach(function (c) {
-          if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+          var cw = Math.round(W * d), ch = Math.round(H * d);
+          if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
           var g = c.getContext('2d');
+          g.setTransform(d, 0, 0, d, 0, 0);
           g.clearRect(0, 0, W, H);
           if (!pts) return;
           g.lineCap = g.lineJoin = 'round';
@@ -3279,6 +3450,184 @@ void main(){
         window.addEventListener('deviceorientation', onDeviceOrientation);
         initMediaPipe();
       }
+
+      // ================= YOUTUBE TRÊN TV =================
+      var ytList = [], ytIdx = -1, ytPage = 0, ytOn = false, ytYaw = 0, ytPlayers = [null, null], ytReady = [false, false], ytSynced = 0, ytApi = null;
+      try { ytList = JSON.parse(localStorage.getItem('ar_yt')) || []; } catch (e) {}
+      function ytSave() {
+        try { localStorage.setItem('ar_yt', JSON.stringify(ytList)); } catch (e) {}
+        document.getElementById('yt-info').textContent = ytList.length ? 'Đã có ' + ytList.length + ' tập YouTube' : '';
+        renderYt();
+      }
+      function loadYtApi() {
+        ytApi = ytApi || new Promise(function (ok, fail) {
+          window.onYouTubeIframeAPIReady = ok;
+          var sc = document.createElement('script');
+          sc.src = 'https://www.youtube.com/iframe_api';
+          sc.onerror = function () { ytApi = null; fail(); setStatus('Không tải được YouTube, kiểm tra mạng'); };
+          document.head.appendChild(sc);
+        });
+        return ytApi;
+      }
+      function ytAddId(id) {
+        if (ytList.some(function (v) { return v.id === id; })) return;
+        var item = { id: id, title: 'Tập ' + (ytList.length + 1) };
+        ytList.push(item);
+        fetch('https://noembed.com/embed?url=https://www.youtube.com/watch?v=' + id)
+          .then(function (r) { return r.json(); })
+          .then(function (j) { if (j.title) { item.title = j.title; ytSave(); } })
+          .catch(function () {});
+      }
+      function ytAddPlaylist(list) {
+        var info = document.getElementById('yt-info');
+        info.textContent = 'Đang lấy danh sách tập...';
+        loadYtApi().then(function () {
+          var box = document.createElement('div'), hold = document.createElement('div'), tries = 0;
+          box.style.cssText = 'position:fixed;left:-9999px;top:0;';
+          box.appendChild(hold);
+          document.body.appendChild(box);
+          var pl = new YT.Player(hold, { width: 320, height: 180, events: { onReady: function () {
+            pl.cuePlaylist({ listType: 'playlist', list: list });
+            var timer = setInterval(function () {
+              var ids = pl.getPlaylist();
+              if (!(ids && ids.length) && ++tries < 30) return;
+              clearInterval(timer);
+              (ids || []).forEach(ytAddId);
+              ytSave();
+              if (!ids || !ids.length) info.textContent = 'Không đọc được playlist (để chế độ công khai hoặc không công khai)';
+              pl.destroy(); box.remove();
+            }, 300);
+          } } });
+        });
+      }
+      document.getElementById('yt-add-btn').addEventListener('click', function () {
+        var input = document.getElementById('yt-url'), found = 0;
+        input.value.split(/\s+/).forEach(function (u) {
+          var list = u.match(/[?&]list=([\w-]+)/), id = u.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/);
+          if (list) { found++; ytAddPlaylist(list[1]); }
+          else if (id) { found++; ytAddId(id[1]); ytSave(); }
+        });
+        if (found) input.value = '';
+        else document.getElementById('yt-info').textContent = 'Link chưa đúng, hãy sao chép lại từ YouTube';
+      });
+
+      function renderYt() {
+        var pages = Math.max(1, Math.ceil(ytList.length / 6));
+        ytPage = Math.min(pages - 1, Math.max(0, ytPage));
+        document.getElementById('yt-grid').innerHTML = ytList.slice(ytPage * 6, ytPage * 6 + 6).map(function (v, k) {
+          var i = ytPage * 6 + k;
+          return '<button class="video-btn yt-item' + (i === ytIdx ? ' on' : '') + '" data-yt="play" data-i="' + i + '"><img alt="" src="https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg"><span>' + (i + 1) + '. ' + esc(v.title) + '</span></button>';
+        }).join('') || 'Chưa có tập nào. Dán link ở màn hình sảnh.';
+        document.getElementById('yt-page').textContent = (ytPage + 1) + ' / ' + pages;
+        if (state.started) syncRightEye();
+      }
+
+      // Mỗi mắt một trình phát, mắt phải tắt tiếng
+      var ytBoxes = ['eye-left', 'eye-right'].map(function (eye) {
+        var box = document.createElement('div');
+        box.className = 'ytscr';
+        box.appendChild(document.createElement('div'));
+        document.getElementById(eye).appendChild(box);
+        return box;
+      });
+      function ytLoad(e) {
+        var v = ytList[ytIdx];
+        if (!v || !ytOn) return;
+        if (ytPlayers[e]) { if (ytReady[e]) ytPlayers[e].loadVideoById(v.id); return; }
+        ytPlayers[e] = new YT.Player(ytBoxes[e].firstChild, {
+          width: 640, height: 360, videoId: v.id,
+          playerVars: { autoplay: 1, playsinline: 1, controls: 0, rel: 0, mute: e },
+          events: {
+            onReady: function () {
+              ytReady[e] = true;
+              if (!ytOn) return;
+              ytPlayers[e].loadVideoById(ytList[ytIdx].id);
+              if (e) ytPlayers[e].mute();
+            },
+            onStateChange: function (ev) { if (!e && ev.data === 0 && ytIdx + 1 < ytList.length) ytPlay(ytIdx + 1); },
+            onError: function (ev) { setStatus(ev.data === 101 || ev.data === 150 ? 'Chủ video không cho phát ngoài YouTube' : 'YouTube báo lỗi ' + ev.data); }
+          }
+        });
+      }
+      function ytPlay(i) {
+        if (!ytList[i]) return;
+        if (!ytOn) { var d = toWorld(W / 2, H / 2); ytYaw = Math.atan2(d[0], d[1]); }
+        ytIdx = i; ytOn = true;
+        mp4Video.pause();
+        loadYtApi().then(function () { ytLoad(0); if (state.vrMode) ytLoad(1); });
+        renderYt();
+        setStatus('Đang mở: ' + ytList[i].title);
+      }
+      function ytStop() {
+        ytOn = false;
+        ytPlayers.forEach(function (p, e) { if (p && ytReady[e]) p.stopVideo(); });
+      }
+      mp4Video.addEventListener('play', ytStop);
+
+      // Biến đổi khung 640x360 cho khớp đúng 4 góc TV
+      function quadMatrix(p) {
+        var x0 = p[0].x, y0 = p[0].y, x1 = p[1].x, y1 = p[1].y, x2 = p[2].x, y2 = p[2].y, x3 = p[3].x, y3 = p[3].y;
+        var dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+        var den = dx1 * dy2 - dx2 * dy1;
+        var g = (dx3 * dy2 - dx2 * dy3) / den, h = (dx1 * dy3 - dx3 * dy1) / den;
+        return 'matrix3d(' + [(x1 - x0 + g * x1) / 640, (y1 - y0 + g * y1) / 640, 0, g / 640,
+          (x3 - x0 + h * x3) / 360, (y3 - y0 + h * y3) / 360, 0, h / 360, 0, 0, 1, 0, x0, y0, 0, 1].join(',') + ')';
+      }
+      function placeYt(now) {
+        // [tâm y, khoảng cách, nửa rộng, nửa cao]: TV phòng khách, màn văn phòng, màn nổi khi dùng camera
+        var t = envIndex === 1 ? [0.67, 3.07, 1.2, 0.675] : envIndex === 2 ? [-0.02, 1.28, 0.485, 0.273] : [0, 2.2, 0.8, 0.45];
+        var yaw = envIndex ? envYaw : ytYaw, c = Math.cos(yaw), sn = Math.sin(yaw);
+        var pts = ytOn && [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(function (k) {
+          var x = k[0] * t[2], y = t[0] + k[1] * t[3], z = t[1];
+          var w = [x * c + z * sn, -x * sn + z * c, y], n = Math.hypot(w[0], w[1], w[2]);
+          return toScreen([w[0] / n, w[1] / n, w[2] / n]);
+        });
+        var show = pts && pts.every(Boolean);
+        ytBoxes.forEach(function (box, e) {
+          var on = show && (!e || state.vrMode);
+          box.style.visibility = on ? 'visible' : 'hidden';
+          if (on) box.style.transform = quadMatrix(pts);
+        });
+        if (!ytOn || now - ytSynced < 1000 || !ytApi) return;
+        ytSynced = now;
+        var L = ytPlayers[0], Rt = ytPlayers[1];
+        if (state.vrMode && !Rt && window.YT && YT.Player) ytLoad(1);
+        if (!Rt || !ytReady[0] || !ytReady[1]) return;
+        if (!state.vrMode) { Rt.pauseVideo(); return; }
+        if (L.getPlayerState() === 1) {
+          if (Math.abs(L.getCurrentTime() - Rt.getCurrentTime()) > 0.5) Rt.seekTo(L.getCurrentTime(), true);
+          if (Rt.getPlayerState() !== 1) Rt.playVideo();
+        } else Rt.pauseVideo();
+      }
+
+      function fitWidget(name) {
+        var el = widgets[name], t = getWidgetTransform(name);
+        t.s = Math.min(W * 0.92 / el.offsetWidth, H * 0.74 / el.offsetHeight) / state.smoothScale;
+        applyWidgetTransform(name);
+        var r = el.getBoundingClientRect();
+        t.x += (W / 2 - r.left - r.width / 2) / state.smoothScale;
+        t.y += (H / 2 - r.top - r.height / 2) / state.smoothScale;
+        applyWidgetTransform(name);
+        syncRightEye();
+      }
+
+      widgets.yt.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-yt]');
+        if (!b) return;
+        var act = b.getAttribute('data-yt'), p = ytPlayers[0];
+        if (act === 'play') { ytPlay(+b.getAttribute('data-i')); closeWidget('yt'); }
+        else if (act === 'prevpage') { ytPage--; renderYt(); }
+        else if (act === 'nextpage') { ytPage++; renderYt(); }
+        else if (act === 'next') ytPlay(ytIdx + 1);
+        else if (act === 'off') ytStop();
+        else if (act === 'clear') { ytStop(); ytList = []; ytIdx = -1; ytSave(); }
+        else if (act === 'toggle') {
+          if (!ytOn) ytPlay(Math.max(0, ytIdx));
+          else if (p && ytReady[0]) { if (p.getPlayerState() === 1) p.pauseVideo(); else p.playVideo(); }
+        }
+      });
+      ytSave();
+      if (ytList.length) loadYtApi().catch(function () {});
 
       // ================= LOA KHÔNG GIAN =================
       var spMode = 'tu', spAng = 0, spCtx = null, spNodes = [];
