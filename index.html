@@ -891,6 +891,9 @@
     .yt-item img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;pointer-events:none;}
     .yt-item span{display:block;height:24px;overflow:hidden;pointer-events:none;}
     .yt-item.on{border-color:#38bdf8;}
+    .yt-frame{width:100%;aspect-ratio:16/9;background:#000;touch-action:none;}
+    .yt-widget.picking .yt-frame,.yt-widget:not(.picking) .yt-list{display:none;}
+    .ytscr.infront{z-index:11;}
   </style>
 </head>
 <body>
@@ -1015,16 +1018,22 @@
               <button class="widget-close" data-close="yt">✕</button>
             </div>
             <div class="widget-body">
+              <div class="yt-frame"></div>
+              <div class="yt-list">
               <div id="yt-grid"></div>
               <div class="video-controls">
                 <button class="video-btn" data-yt="prevpage">◀ Trang</button>
                 <span id="yt-page">1 / 1</span>
                 <button class="video-btn" data-yt="nextpage">Trang ▶</button>
               </div>
+              </div>
               <div class="video-controls">
                 <button class="video-btn primary" data-yt="toggle">⏯ Phát / dừng</button>
                 <button class="video-btn" data-yt="next">⏭ Tập sau</button>
-                <button class="video-btn" data-yt="off">⏹ Tắt TV</button>
+                <button class="video-btn" data-yt="list">📃 Chọn tập</button>
+                <button class="video-btn" data-yt="big">⛶ Phóng to</button>
+                <button class="video-btn" data-yt="tv">📺 Lên TV</button>
+                <button class="video-btn" data-yt="off">⏹ Tắt</button>
                 <button class="video-btn" data-yt="clear">🗑 Xóa danh sách</button>
               </div>
             </div>
@@ -1954,7 +1963,11 @@
         updateAnchorVisibility();
         if (name === 'video' && !mp4Video.src && videoLib.length) playVideo(0);
         placeByMenu(name);
-        if (name === 'yt') { renderYt(); fitWidget('yt'); }
+        if (name === 'yt') {
+          ytMode = 'frame'; ytBig = null;
+          widgets.yt.classList.toggle('picking', !ytOn);
+          renderYt(); fitWidget('yt');
+        }
         var label = name === 'clock' ? 'Đồng hồ'
           : name === 'music' ? 'Nhạc MP3'
           : name === 'video' ? 'Video MP4'
@@ -1968,6 +1981,7 @@
 
       function closeWidget(name) {
         var target = name || state.activeWidget;
+        if (target === 'yt' && ytMode === 'frame') ytStop();
         if (target === 'video') setVideoList(false);
         if (target === 'video' && screens.video.on) {
           widgets.video.classList.add('parked');
@@ -3105,7 +3119,6 @@ void main(){
         var camW = videoEl.videoWidth || 1280, camH = videoEl.videoHeight || 720;
         f = Math.max(W / camW, H / camH) * 1.04 * Math.max(camW, camH) / 2 / Math.tan(fovDeg() * Math.PI / 180);
         drawEnv360();
-        placeYt(now);
 
         videoEl.style.transform = 'scale(1.04) translate3d(' + (-camShakeX).toFixed(2) + 'px,' + (-camShakeY).toFixed(2) + 'px,0)';
 
@@ -3145,6 +3158,7 @@ void main(){
 
         drawHand();
         mirrorRightEye();
+        placeYt(now);
         if (cinema) cinemaHand(now);
         if (cinema) drawCinema();
 
@@ -3573,7 +3587,19 @@ void main(){
         return 'matrix3d(' + [(x1 - x0 + g * x1) / 640, (y1 - y0 + g * y1) / 640, 0, g / 640,
           (x3 - x0 + h * x3) / 360, (y3 - y0 + h * y3) / 360, 0, h / 360, 0, 0, 1, 0, x0, y0, 0, 1].join(',') + ')';
       }
+      function placeInFrame() {
+        ['eye-left', 'eye-right'].forEach(function (id, e) {
+          var box = ytBoxes[e], anchor = e ? anchorRight : anchorLeft, fr = anchor.querySelector('.yt-frame');
+          var r = fr && fr.getBoundingClientRect();
+          var on = ytOn && state.openWidgets.yt && (!e || state.vrMode) && r && r.width && !anchor.classList.contains('hidden-behind');
+          box.style.visibility = on ? 'visible' : 'hidden';
+          if (!on) return;
+          var eye = document.getElementById(id).getBoundingClientRect();
+          box.style.transform = 'translate(' + (r.left - eye.left) + 'px,' + (r.top - eye.top) + 'px) scale(' + r.width / 640 + ',' + r.height / 360 + ')';
+        });
+      }
       function placeYt(now) {
+        ytBoxes.forEach(function (b) { b.classList.toggle('infront', ytMode === 'frame'); });
         // [tâm y, khoảng cách, nửa rộng, nửa cao]: TV phòng khách, màn văn phòng, màn nổi khi dùng camera
         var t = envIndex === 1 ? [0.67, 3.07, 1.2, 0.675] : envIndex === 2 ? [-0.02, 1.28, 0.485, 0.273] : [0, 2.2, 0.8, 0.45];
         var yaw = envIndex ? envYaw : ytYaw, c = Math.cos(yaw), sn = Math.sin(yaw);
@@ -3583,7 +3609,8 @@ void main(){
           return toScreen([w[0] / n, w[1] / n, w[2] / n]);
         });
         var show = pts && pts.every(Boolean);
-        ytBoxes.forEach(function (box, e) {
+        if (ytMode === 'frame') placeInFrame();
+        else ytBoxes.forEach(function (box, e) {
           var on = show && (!e || state.vrMode);
           box.style.visibility = on ? 'visible' : 'hidden';
           if (on) box.style.transform = quadMatrix(pts);
@@ -3611,15 +3638,40 @@ void main(){
         syncRightEye();
       }
 
+      var ytMode = 'frame', ytBig = null, ytDrag = null;
+      // Kéo khung bằng ngón tay trên màn hình (chụm tay thì dùng cách kéo sẵn có)
+      widgets.yt.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('.yt-frame, .widget-header') && !e.target.closest('button')) ytDrag = { x: e.clientX, y: e.clientY };
+      });
+      document.addEventListener('pointermove', function (e) {
+        if (!ytDrag) return;
+        var t = getWidgetTransform('yt');
+        t.x += (e.clientX - ytDrag.x) / state.smoothScale;
+        t.y += (e.clientY - ytDrag.y) / state.smoothScale;
+        ytDrag = { x: e.clientX, y: e.clientY };
+        applyWidgetTransform('yt');
+      });
+      ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { ytDrag = null; }); });
+
       widgets.yt.addEventListener('click', function (e) {
         var b = e.target.closest('[data-yt]');
         if (!b) return;
         var act = b.getAttribute('data-yt'), p = ytPlayers[0];
-        if (act === 'play') { ytPlay(+b.getAttribute('data-i')); closeWidget('yt'); }
+        if (act === 'play') { widgets.yt.classList.remove('picking'); ytPlay(+b.getAttribute('data-i')); fitWidget('yt'); ytBig = null; }
+        else if (act === 'list') { widgets.yt.classList.toggle('picking'); renderYt(); fitWidget('yt'); ytBig = null; }
+        else if (act === 'big') {
+          var t = getWidgetTransform('yt');
+          if (ytBig) { t.x = ytBig.x; t.y = ytBig.y; t.s = ytBig.s; ytBig = null; applyWidgetTransform('yt'); syncRightEye(); }
+          else {
+            var old = { x: t.x, y: t.y, s: t.s };
+            fitWidget('yt'); t.s *= 1.3; applyWidgetTransform('yt'); syncRightEye(); ytBig = old;
+          }
+        }
+        else if (act === 'tv') { if (ytOn) { ytMode = 'tv'; closeWidget('yt'); } }
         else if (act === 'prevpage') { ytPage--; renderYt(); }
         else if (act === 'nextpage') { ytPage++; renderYt(); }
         else if (act === 'next') ytPlay(ytIdx + 1);
-        else if (act === 'off') ytStop();
+        else if (act === 'off') { ytStop(); widgets.yt.classList.add('picking'); renderYt(); }
         else if (act === 'clear') { ytStop(); ytList = []; ytIdx = -1; ytSave(); }
         else if (act === 'toggle') {
           if (!ytOn) ytPlay(Math.max(0, ytIdx));
